@@ -10,6 +10,7 @@ import {
 import { renderSVG } from "uqr";
 
 const OPERATOR_URL = "https://mutinynet.arkade.sh";
+const EXPLORER = "https://mutinynet.com";
 const BTC = btcOn("arkade", "mutinynet");
 const KEY_STORE = "arkade-swap:key";
 const JOB_STORE = "arkade-swap:job";
@@ -87,6 +88,8 @@ function follow(id: string, onOutcome: (o: Outcome, blocked?: string) => void): 
     const off = client.onUpdate(({ swap, outcome }) => {
       if (swap.id !== id) return;
       onOutcome(outcome, swap.blockedReason);
+      // A swept swap needs this one call; on a blocked swap it changes nothing and throws
+      if (outcome === "needs_recovery") client.recover(id).catch(() => {});
       if (FINAL.has(outcome)) {
         queueMicrotask(() => off());
         resolve(outcome);
@@ -140,7 +143,7 @@ async function runBtcLn(job: Extract<Job, { kind: "btc-ln" }>) {
       const missing = need - BigInt(balance.available) - BigInt(balance.boarding.total);
       if (missing > 0n) {
         const btc = (Number(missing) / 1e8).toFixed(8);
-        show(job, 0, `Send ${sats(missing)} to this address. It covers the invoice and the solver's ${sats(job.fee)} fee.`, {
+        show(job, 0, `Send ${sats(missing)} to this address. It covers the invoice and the solver's fee of ${sats(job.fee)}.`, {
           label: "Deposit address",
           text: address,
           qr: `bitcoin:${address.toUpperCase()}?amount=${btc}`,
@@ -205,9 +208,9 @@ async function payOut(job: Extract<Job, { kind: "ln-btc" | "withdraw" }>, maxFee
     else if (o === "funded") show(job, step + 1, "The solver is locking the bitcoin onchain. The wallet then claims it to your address.");
     else if (!FINAL.has(o)) show(job, step, `Sending onchain: ${o}`);
   });
-  const swap = (await client.swaps()).find((s) => s.id === id);
   if (outcome === "claimed") {
-    finish(job, step + 2, `Done. ${sats(swap?.take.amount ?? 0)} were sent to ${job.address}.`);
+    finish(job, step + 2, "Done. The bitcoin reached your address.");
+    $("message").insertAdjacentHTML("beforeend", ` <a href="${EXPLORER}/address/${encodeURIComponent(job.address)}">View it on the explorer</a>.`);
   } else {
     finish(job, step + 1, `The onchain payment ended as ${outcome}. Any sats that came back are in the swap wallet below.`);
   }
@@ -242,7 +245,9 @@ onSubmit("form-ln-btc", () =>
   startLnBtc($<HTMLInputElement>("address").value.trim(), BigInt($<HTMLInputElement>("amount").value)),
 );
 onSubmit("withdraw", async () => {
+  if (localStorage.getItem(JOB_STORE)) throw new Error("Wait for the current swap to finish.");
   const { available } = await wallet.getBalance();
+  if (!available) throw new Error("The swap wallet is empty.");
   const job: Job = { kind: "withdraw", address: $<HTMLInputElement>("withdraw-address").value.trim(), give: String(available) };
   save(job);
   run(job);
