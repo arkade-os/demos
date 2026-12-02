@@ -28,6 +28,20 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const sats = (n: bigint | number | string) => `${BigInt(n).toLocaleString("en-US")} sats`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// One tab at a time: a second tab would run the same saved swap and wallet twice
+const firstTab = await new Promise<boolean>((resolve) =>
+  navigator.locks.request("arkade-swap", { ifAvailable: true }, (lock) => {
+    resolve(lock !== null);
+    return lock ? new Promise<void>(() => {}) : undefined; // held until the tab closes
+  }),
+);
+if (!firstTab) {
+  const main = document.querySelector("main")!;
+  main.textContent = "Arkade Swap is already open in another tab.";
+  main.inert = false;
+  throw new Error("Arkade Swap is already open in another tab");
+}
+
 // The swap wallet: a key kept in this browser, created on the first visit
 let keyHex = localStorage.getItem(KEY_STORE);
 if (!keyHex) {
