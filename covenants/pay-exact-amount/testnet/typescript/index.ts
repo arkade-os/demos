@@ -23,7 +23,7 @@ const program = {
     { name: "operatorPubkey", type: "pubkey" },
     { name: "outputAmount", type: "int" },
     /** A reserved name: `ark.contract` binds it to the operator's exit delay. */
-    { name: "SERVER_EXIT_DELAY", type: "int" },
+    { name: "OPERATOR_EXIT_DELAY", type: "int" },
   ],
   functions: {
     payExactAmount: {
@@ -41,7 +41,7 @@ const program = {
     unilateral: {
       tapscript: {
         signers: ["$userPubkey"],
-        csv: { type: "sequence", value: "$SERVER_EXIT_DELAY" },
+        csv: { type: "sequence", value: "$OPERATOR_EXIT_DELAY" },
       },
     },
   },
@@ -67,7 +67,7 @@ const ark = await Arkade.connect({
 /** 3. Instantiate the contract, binding the program's params to concrete values. */
 const contract = ark.contract(program, {
   userPubkey: await identity.xOnlyPublicKey(),
-  operatorPubkey: ark.serverKey,
+  operatorPubkey: ark.operatorKey,
   outputAmount: OUTPUT_AMOUNT,
 });
 
