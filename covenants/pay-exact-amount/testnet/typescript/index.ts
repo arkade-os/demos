@@ -5,8 +5,7 @@ import {
   MnemonicIdentity,
 } from "@arkade-os/sdk";
 
-// `arkade.Program` can't be used as a type yet (arkade-os/ts-sdk#856), so take it from the contract.
-type Program = arkade.ArkadeContract["program"];
+type Program = arkade.Program;
 const DUST = 330n;
 
 const OUTPUT_AMOUNT = 1_000n;
@@ -20,15 +19,19 @@ const program = {
   /** Typed constructor params: every `$name` below must be declared here */
   params: [
     { name: "userPubkey", type: "pubkey" },
-    { name: "operatorPubkey", type: "pubkey" },
     { name: "outputAmount", type: "int" },
-    /** A reserved name: `ark.contract` binds it to the operator's exit delay. */
+    /** Reserved names: `ark.contract` binds them to the operator's key and exit delay. */
+    { name: "operatorKey", type: "pubkey" },
     { name: "OPERATOR_EXIT_DELAY", type: "int" },
   ],
   functions: {
     payExactAmount: {
-      /** Tapscript-level signers: the user and the operator. */
-      tapscript: { signers: ["$userPubkey", "$operatorPubkey"] },
+      /**
+       * Tapscript-level signers: the user and the operator. The SDK compiles this function's path
+       * with the operator's key tweaked by the hash of its Arkade Script, so the operator cosigns
+       * only if the script passes.
+       */
+      tapscript: { signers: ["$userPubkey", "$operatorKey"] },
       /** Covenant clause the operator runs on every spend, before it cosigns. */
       arkadeScript: {
         asm: [0, "INSPECTOUTPUTVALUE", "$outputAmount", "EQUAL"],
@@ -50,7 +53,6 @@ const program = {
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const EMULATOR_URL = "https://emulator.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Create user identity */
@@ -58,16 +60,15 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
   isMainnet: false,
 });
 
-/** 2. Connect to the operator. `emulatorUrl` is where it runs covenant scripts. */
+/** 2. Connect to the operator, which also runs the contract's Arkade Script. */
 const ark = await Arkade.connect({
-  service: { operatorUrl: OPERATOR_URL, emulatorUrl: EMULATOR_URL },
+  service: { operatorUrl: OPERATOR_URL },
   identity,
 });
 
 /** 3. Instantiate the contract, binding the program's params to concrete values. */
 const contract = ark.contract(program, {
   userPubkey: await identity.xOnlyPublicKey(),
-  operatorPubkey: ark.operatorKey,
   outputAmount: OUTPUT_AMOUNT,
 });
 
@@ -105,7 +106,7 @@ if (change > 0n && change < DUST) {
 
 /**
  * 5. Try to pay less than OUTPUT_AMOUNT at output 0. The operator runs the covenant and refuses the
- * spend. The error doesn't name the cause: the evidence is that the same coins pass in step 6.
+ * spend, and its error names the opcode that failed. The same coins pass in step 6.
  */
 await contract.functions
   .payExactAmount()
@@ -118,7 +119,7 @@ await contract.functions
       throw new Error("The covenant did not refuse this spend");
     },
     (error) => {
-      if (!error.message.includes("Failed to submit tx to emulator")) throw error;
+      if (!error.message.includes("failed to execute arkade script")) throw error;
       console.log(`Refused, as expected: ${error.message}`);
     },
   );
