@@ -7,7 +7,10 @@ import {
 
 const TAPROOT_VERSION = 1;
 
-/** A plain contract for coin A: the user and the operator sign, and no covenant applies. */
+/**
+ * A plain contract for coin A: the user and the operator sign, and no covenant applies. This is
+ * also the wallet's default script, so coins at this address are ordinary wallet coins too.
+ */
 const ownedProgram = {
   version: 1,
   /** Typed constructor params: every `$name` below must be declared here */
