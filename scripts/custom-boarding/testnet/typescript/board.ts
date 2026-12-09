@@ -125,7 +125,7 @@ const collaborativeLeaf = customBoardingTapscript.findLeaf(
 const extendedCoins = coins.map((coin) => ({
   ...coin,
   forfeitTapLeafScript: collaborativeLeaf,
-  intentTapLeafScript: collaborativeLeaf,
+  proofTapLeafScript: collaborativeLeaf,
   tapTree: customBoardingTapscript.encode(),
 })) satisfies ExtendedCoin[];
 
