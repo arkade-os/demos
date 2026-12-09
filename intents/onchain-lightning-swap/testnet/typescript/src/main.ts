@@ -288,5 +288,9 @@ void refreshBalance();
 setInterval(refreshBalance, 10_000);
 
 const saved = localStorage.getItem(JOB_STORE);
-if (saved) run(JSON.parse(saved) as Job);
+if (saved) {
+  const job = JSON.parse(saved) as Job;
+  if (job.kind !== "withdraw") selectTab(job.kind);
+  run(job);
+}
 document.querySelector("main")!.inert = false;
