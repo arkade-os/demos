@@ -5,9 +5,6 @@ import {
   MnemonicIdentity,
 } from "@arkade-os/sdk";
 
-// `arkade.Program` can't be used as a type yet (arkade-os/ts-sdk#856), so take it from the contract.
-type Program = arkade.ArkadeContract["program"];
-
 const MIN_AMOUNT = 1_000n;
 
 /**
@@ -20,15 +17,16 @@ const program = {
   /** Typed constructor params: every `$name` below must be declared here */
   params: [
     { name: "userPubkey", type: "pubkey" },
-    { name: "operatorPubkey", type: "pubkey" },
+    /** A reserved name: `ark.contract` binds it to the operator's key. */
+    { name: "operatorKey", type: "pubkey" },
     { name: "minAmount", type: "int" },
     /** A reserved name: `ark.contract` binds it to the operator's exit delay. */
-    { name: "SERVER_EXIT_DELAY", type: "int" },
+    { name: "OPERATOR_EXIT_DELAY", type: "int" },
   ],
   functions: {
     selfReferencingInputIndex: {
-      /** Tapscript-level signers: the user and the operator. */
-      tapscript: { signers: ["$userPubkey", "$operatorPubkey"] },
+      /** The user and the operator sign, with the operator's key tweaked by the Arkade Script. */
+      tapscript: { signers: ["$userPubkey", "$operatorKey"] },
       /** Covenant clause the operator runs on every spend, before it cosigns. */
       arkadeScript: {
         asm: ["PUSHCURRENTINPUTINDEX", "INSPECTINPUTVALUE", "$minAmount", "GREATERTHANOREQUAL"],
@@ -41,16 +39,15 @@ const program = {
     unilateral: {
       tapscript: {
         signers: ["$userPubkey"],
-        csv: { type: "sequence", value: "$SERVER_EXIT_DELAY" },
+        csv: { type: "sequence", value: "$OPERATOR_EXIT_DELAY" },
       },
     },
   },
-} as const satisfies Program;
+} as const satisfies arkade.Program;
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const EMULATOR_URL = "https://emulator.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Create user identity */
@@ -58,16 +55,15 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
   isMainnet: false,
 });
 
-/** 2. Connect to the operator. `emulatorUrl` is where it runs covenant scripts. */
+/** 2. Connect to the operator. It runs each covenant before it cosigns. */
 const ark = await Arkade.connect({
-  service: { operatorUrl: OPERATOR_URL, emulatorUrl: EMULATOR_URL },
+  service: { operatorUrl: OPERATOR_URL },
   identity,
 });
 
 /** 3. Instantiate the contract, binding the program's params to concrete values. */
 const contract = ark.contract(program, {
   userPubkey: await identity.xOnlyPublicKey(),
-  operatorPubkey: ark.serverKey,
   minAmount: MIN_AMOUNT,
 });
 
@@ -91,7 +87,8 @@ const payBack = (spent: typeof coins) =>
 
 /**
  * 5. Try to spend a good coin as input 0 and the small coin as input 1. The run for input 1 checks
- * its own coin, so the operator refuses the spend. The small coin stays for the next run.
+ * its own coin, so the operator refuses the spend, and its error says where the script failed. The
+ * small coin stays for the next run.
  */
 const mixedCoins = [coins[0], smallCoin];
 await contract.functions
@@ -104,15 +101,15 @@ await contract.functions
       throw new Error("The covenant did not refuse this spend");
     },
     (error) => {
-      if (!error.message.includes("Failed to submit tx to emulator")) throw error;
+      if (!error.message.includes("failed to execute arkade script")) throw error;
       console.log(`Refused, as expected: ${error.message}`);
     },
   );
 
 /**
- * 6. Spend both good coins through the same path. The operator runs the covenant once per input,
- * and each run checks its own coin. The refusal's error doesn't name the cause: the evidence is
- * that this spend differs from it only in one coin.
+ * 6. Spend both good coins through the same function. The operator runs the covenant once per
+ * input, and each run checks its own coin. This spend differs from the refused one only in one
+ * coin.
  */
 const { txid } = await contract.functions
   .selfReferencingInputIndex()

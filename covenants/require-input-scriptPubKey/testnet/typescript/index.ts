@@ -5,9 +5,6 @@ import {
   MnemonicIdentity,
 } from "@arkade-os/sdk";
 
-// `arkade.Program` can't be used as a type yet (arkade-os/ts-sdk#856), so take it from the contract.
-type Program = arkade.ArkadeContract["program"];
-
 const TAPROOT_VERSION = 1;
 
 /** A plain contract for coin A: the user and the operator sign, and no covenant applies. */
@@ -16,12 +13,13 @@ const ownedProgram = {
   /** Typed constructor params: every `$name` below must be declared here */
   params: [
     { name: "userPubkey", type: "pubkey" },
-    { name: "operatorPubkey", type: "pubkey" },
+    /** A reserved name: `ark.contract` binds it to the operator's key. */
+    { name: "operatorKey", type: "pubkey" },
     /** A reserved name: `ark.contract` binds it to the operator's exit delay. */
-    { name: "SERVER_EXIT_DELAY", type: "int" },
+    { name: "OPERATOR_EXIT_DELAY", type: "int" },
   ],
   functions: {
-    spend: { tapscript: { signers: ["$userPubkey", "$operatorPubkey"] } },
+    spend: { tapscript: { signers: ["$userPubkey", "$operatorKey"] } },
     /**
      * The exit path: if the operator is unavailable, the user alone can claim the coin onchain
      * after the exit delay. See https://docs.arkadeos.com/vaults/exit.
@@ -29,11 +27,11 @@ const ownedProgram = {
     unilateral: {
       tapscript: {
         signers: ["$userPubkey"],
-        csv: { type: "sequence", value: "$SERVER_EXIT_DELAY" },
+        csv: { type: "sequence", value: "$OPERATOR_EXIT_DELAY" },
       },
     },
   },
-} as const satisfies Program;
+} as const satisfies arkade.Program;
 
 /**
  * A covenant, `requireInputScriptPubKey`, that only lets the user move funds when input 0 is locked
@@ -45,15 +43,16 @@ const guardProgram = {
   /** Typed constructor params: every `$name` below must be declared here */
   params: [
     { name: "userPubkey", type: "pubkey" },
-    { name: "operatorPubkey", type: "pubkey" },
+    /** A reserved name: `ark.contract` binds it to the operator's key. */
+    { name: "operatorKey", type: "pubkey" },
     { name: "requiredProgram", type: "bytes32" },
     /** A reserved name: `ark.contract` binds it to the operator's exit delay. */
-    { name: "SERVER_EXIT_DELAY", type: "int" },
+    { name: "OPERATOR_EXIT_DELAY", type: "int" },
   ],
   functions: {
     requireInputScriptPubKey: {
-      /** Tapscript-level signers: the user and the operator. */
-      tapscript: { signers: ["$userPubkey", "$operatorPubkey"] },
+      /** The user and the operator sign, with the operator's key tweaked by the Arkade Script. */
+      tapscript: { signers: ["$userPubkey", "$operatorKey"] },
       /**
        * Covenant clause the operator runs on every spend, before it cosigns.
        * INSPECTINPUTSCRIPTPUBKEY pushes the witness program, then the version on top.
@@ -76,16 +75,15 @@ const guardProgram = {
     unilateral: {
       tapscript: {
         signers: ["$userPubkey"],
-        csv: { type: "sequence", value: "$SERVER_EXIT_DELAY" },
+        csv: { type: "sequence", value: "$OPERATOR_EXIT_DELAY" },
       },
     },
   },
-} as const satisfies Program;
+} as const satisfies arkade.Program;
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const EMULATOR_URL = "https://emulator.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Create user identity */
@@ -93,17 +91,14 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
   isMainnet: false,
 });
 
-/** 2. Connect to the operator. `emulatorUrl` is where it runs covenant scripts. */
+/** 2. Connect to the operator. It runs each covenant before it cosigns. */
 const ark = await Arkade.connect({
-  service: { operatorUrl: OPERATOR_URL, emulatorUrl: EMULATOR_URL },
+  service: { operatorUrl: OPERATOR_URL },
   identity,
 });
 
 /** 3. Instantiate both contracts. The witness program is the pkScript without its 2-byte prefix. */
-const keys = {
-  userPubkey: await identity.xOnlyPublicKey(),
-  operatorPubkey: ark.serverKey,
-};
+const keys = { userPubkey: await identity.xOnlyPublicKey() };
 const owned = ark.contract(ownedProgram, keys);
 const guard = ark.contract(guardProgram, {
   ...keys,
@@ -131,8 +126,8 @@ const payBack = [
 
 /**
  * 5. Try the spend with the guard as input 0. Order matters: the covenant reads input 0, so the
- * operator refuses this spend. The error doesn't name the cause: the evidence is that the same
- * coins pass in step 6.
+ * operator refuses this spend, and its error says where the script failed. The same coins pass in
+ * step 6.
  */
 await guard.functions
   .requireInputScriptPubKey()
@@ -145,7 +140,7 @@ await guard.functions
       throw new Error("The covenant did not refuse this spend");
     },
     (error) => {
-      if (!error.message.includes("Failed to submit tx to emulator")) throw error;
+      if (!error.message.includes("failed to execute arkade script")) throw error;
       console.log(`Refused, as expected: ${error.message}`);
     },
   );
