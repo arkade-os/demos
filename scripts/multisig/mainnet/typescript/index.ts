@@ -2,7 +2,7 @@ import {
   CSVMultisigTapscript,
   MnemonicIdentity,
   MultisigTapscript,
-  RestArkProvider,
+  RestOperatorProvider,
   RestDelegateProvider,
   VtxoScript,
   type RelativeTimelock,
@@ -24,7 +24,7 @@ const alicePubkey = await aliceIdentity.xOnlyPublicKey();
 const bobPubkey = await bobIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */

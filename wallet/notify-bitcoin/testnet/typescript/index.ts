@@ -5,7 +5,7 @@ import {
   type ExtendedCoin,
   type ExtendedVirtualCoin,
   MnemonicIdentity,
-  RestArkProvider,
+  RestOperatorProvider,
   RestDelegateProvider,
   Wallet,
   isVirtualCoin,
@@ -50,7 +50,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   delegateProvider: new RestDelegateProvider(DELEGATE_URL),
   /** Explicitly configure onchain provider with polling */
   onchainProvider: new EsploraProvider(ESPLORA_URL["mutinynet"], {

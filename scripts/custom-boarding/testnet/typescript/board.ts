@@ -11,7 +11,7 @@ import {
   networks,
   Ramps,
   type RelativeTimelock,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
   Wallet,
 } from "@arkade-os/sdk";
@@ -63,7 +63,7 @@ const userPubkey = await userIdentity.xOnlyPublicKey();
 const backupPubkey = await backupIdentity.xOnlyPublicKey();
 
 /** 4. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 5. Extract operator x-only public key */
@@ -181,7 +181,7 @@ contractHandlers.register(RAW_TAPSCRIPT_HANDLER);
 /** 12. Create wallet */
 const wallet = await Wallet.create({
   identity: userIdentity,
-  arkProvider: operator,
+  operatorProvider: operator,
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production

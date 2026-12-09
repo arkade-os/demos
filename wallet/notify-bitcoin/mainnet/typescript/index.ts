@@ -4,7 +4,7 @@ import {
   type ExtendedCoin,
   type ExtendedVirtualCoin,
   MnemonicIdentity,
-  RestArkProvider,
+  RestOperatorProvider,
   RestDelegateProvider,
   Wallet,
   isVirtualCoin,
@@ -46,7 +46,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(),
+  operatorProvider: new RestOperatorProvider(),
   delegateProvider: new RestDelegateProvider(DELEGATE_URL),
   /** Explicitly configure onchain provider with polling */
   onchainProvider: new EsploraProvider(undefined, {

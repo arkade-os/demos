@@ -3,7 +3,7 @@ import {
   MnemonicIdentity,
   MultisigTapscript,
   networks,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
   type RelativeTimelock,
 } from "@arkade-os/sdk";
@@ -28,7 +28,7 @@ const userPubkey = await userIdentity.xOnlyPublicKey();
 const backupPubkey = await backupIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */

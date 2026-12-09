@@ -3,8 +3,8 @@ import {
   DelegateVtxo,
   MnemonicIdentity,
   type RelativeTimelock,
-  RestArkProvider,
   RestDelegateProvider,
+  RestOperatorProvider,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
@@ -19,7 +19,7 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract deprecated operator x-only public keys */

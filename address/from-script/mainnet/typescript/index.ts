@@ -1,4 +1,4 @@
-import { DelegateVtxo, RestArkProvider } from "@arkade-os/sdk";
+import { DelegateVtxo, RestOperatorProvider } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
 const DELEGATED_TAPSCRIPT =
@@ -10,7 +10,7 @@ const delegatedTapscript = DelegateVtxo.Script.decode(
 );
 
 /** 2. Fetch operator public key */
-const { signerPubkey } = await new RestArkProvider().getInfo();
+const { signerPubkey } = await new RestOperatorProvider().getInfo();
 const operatorPubkey = hex.decode(signerPubkey).slice(1);
 
 /** 3. Encode as address */

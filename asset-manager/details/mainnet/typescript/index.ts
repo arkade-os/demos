@@ -2,7 +2,7 @@ import {
   InMemoryContractRepository,
   InMemoryWalletRepository,
   ReadonlyWallet,
-  RestArkProvider,
+  RestOperatorProvider,
   SingleKey,
 } from "@arkade-os/sdk";
 import { hex, utf8 } from "@scure/base";
@@ -13,7 +13,7 @@ const ASSET_ID =
 /** 1. Create read-only wallet with dummy identity */
 const wallet = await ReadonlyWallet.create({
   identity: await SingleKey.fromRandomBytes().toReadonly(),
-  arkProvider: new RestArkProvider(),
+  operatorProvider: new RestOperatorProvider(),
   /**
    * Explicitly use in-memory storage
    * Defaults to IndexedDB if undefined

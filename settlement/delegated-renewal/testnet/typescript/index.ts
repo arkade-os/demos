@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
   RestDelegateProvider,
+  RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -48,7 +48,7 @@ const wallet = await Wallet.create({
   identity: MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
     isMainnet: false,
   }),
-  arkProvider: new RestArkProvider(OPERATOR_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   delegateProvider: new RestDelegateProvider(DELEGATE_URL),
   /**
    * Explicitly disable settlement

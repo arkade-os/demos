@@ -2,8 +2,8 @@ import {
   InMemoryContractRepository,
   InMemoryWalletRepository,
   MnemonicIdentity,
-  RestArkProvider,
   RestDelegateProvider,
+  RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 
@@ -17,7 +17,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 /** 2. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(),
+  operatorProvider: new RestOperatorProvider(),
   delegateProvider: new RestDelegateProvider(DELEGATE_URL),
   /**
    * Explicitly disable settlement

@@ -1,6 +1,6 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
+  RestOperatorProvider,
   VHTLC,
   type RelativeTimelock,
 } from "@arkade-os/sdk";
@@ -25,7 +25,7 @@ const senderPubkey = await senderIdentity.xOnlyPublicKey();
 const receiverPubkey = await receiverIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
