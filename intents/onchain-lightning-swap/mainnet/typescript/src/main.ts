@@ -8,12 +8,18 @@ import {
   type QuoteInput,
 } from "@arkade-os/swap";
 import { renderSVG } from "uqr";
+// The solver for these routes on mainnet. The mainnet registry doesn't list it yet.
+import betaSolverCard from "./beta-solver.card.json" with { type: "json" };
 
-const OPERATOR_URL = "https://mutinynet.arkade.sh";
-const EXPLORER = "https://mutinynet.com";
-const BTC = btcOn("arkade", "mutinynet");
-const KEY_STORE = "arkade-swap:key";
-const JOB_STORE = "arkade-swap:job";
+const OPERATOR_URL = "https://arkade.computer";
+const EXPLORER = "https://mempool.space";
+const BTC = btcOn("arkade", "bitcoin");
+// Not the mutinynet page's names, so the two pages never share a key, a saved swap or a lock
+const KEY_STORE = "arkade-swap-mainnet:key";
+const JOB_STORE = "arkade-swap-mainnet:job";
+const TAB_LOCK = "arkade-swap-mainnet";
+// A deposit can pay only after a block confirmation: about 10 minutes, often longer
+const MIN_INVOICE_LIFETIME_S = 3600;
 const FINAL: ReadonlySet<Outcome> = new Set([
   "paid", "claimed", "filled", "refunded", "lapsed", "cancelled", "failed",
 ]);
@@ -21,7 +27,7 @@ const FINAL: ReadonlySet<Outcome> = new Set([
 /** One swap in progress, saved so a reload resumes it. Amounts are sats as strings. */
 type Job =
   | { kind: "btc-ln"; invoice: string; need: string; fee: string; maxFee: string; quoteId?: string }
-  | { kind: "ln-btc"; address: string; take: string; give: string; maxFee: string; receiveId: string; bolt11: string; quoteId?: string }
+  | { kind: "ln-btc"; address: string; take: string; give: string; pay: string; maxFee: string; receiveId: string; bolt11: string; quoteId?: string }
   | { kind: "withdraw"; address: string; give: string; quoteId?: string };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,7 +36,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // One tab at a time: a second tab would run the same saved swap and wallet twice
 const firstTab = await new Promise<boolean>((resolve) =>
-  navigator.locks.request("arkade-swap", { ifAvailable: true }, (lock) => {
+  navigator.locks.request(TAB_LOCK, { ifAvailable: true }, (lock) => {
     resolve(lock !== null);
     return lock ? new Promise<void>(() => {}) : undefined; // held until the tab closes
   }),
@@ -53,7 +59,11 @@ const wallet = await Wallet.create({
   arkProvider: new RestArkProvider(OPERATOR_URL),
   // The default settlement config boards confirmed deposits by itself, about once a minute
 });
-const client = createSwapClient({ wallet, repository: new IndexedDbAssetSwapRepository() });
+const client = createSwapClient({
+  wallet,
+  repository: new IndexedDbAssetSwapRepository(),
+  discovery: { localCards: [{ card: betaSolverCard, network: "bitcoin" }] },
+});
 await client.ready;
 
 // ── Rendering ────────────────────────────────────────────────────────────────
@@ -134,6 +144,14 @@ async function fundOnce(job: Job & { quoteId?: string }, input: QuoteInput, maxF
 
 async function startBtcLn(invoice: string) {
   const quote = await client.quote({ give: BTC, to: invoice });
+  const { instrument } = quote.route.take;
+  const { available } = await wallet.getBalance();
+  const lifetime = instrument.kind === "invoice" ? instrument.expiresAt - Date.now() / 1000 : Infinity;
+  if (BigInt(available) < quote.give.amount && lifetime < MIN_INVOICE_LIFETIME_S) {
+    throw new Error(
+      `This invoice expires in ${Math.max(0, Math.floor(lifetime / 60))} minutes. A deposit needs a block confirmation before it can pay, which takes about 10 minutes and often longer. Use an invoice that stays valid for at least an hour.`,
+    );
+  }
   // shortcut: allows 10% fee drift between this quote and the one at payment time
   const maxFee = quote.fee.amount + quote.fee.amount / 10n + 1n;
   const job: Job = {
@@ -190,6 +208,7 @@ async function startLnBtc(address: string, amount: bigint) {
     address,
     take: String(amount),
     give: String(quote.give.amount),
+    pay: String(request.give.amount),
     // shortcut: the onchain fee follows the network's fee rate, so allow 25% drift
     maxFee: String(quote.fee.amount + quote.fee.amount / 4n + 1n),
     receiveId: request.id,
@@ -204,7 +223,10 @@ async function runLnBtc(job: Extract<Job, { kind: "ln-btc" }>) {
     const invoice = { label: "Lightning invoice", text: job.bolt11, qr: `lightning:${job.bolt11.toUpperCase()}` };
     const received = await follow(job.receiveId, (o) => {
       if (o === "funded") show(job, 1, "Payment received. Claiming it into Arkade…");
-      else if (!FINAL.has(o)) show(job, 0, `Pay this invoice from any mutinynet Lightning wallet. About ${sats(job.take)} arrive onchain.`, invoice);
+      else if (!FINAL.has(o)) {
+        const fees = BigInt(job.pay) - BigInt(job.take);
+        show(job, 0, `Pay this invoice of ${sats(job.pay)} from any Lightning wallet. About ${sats(job.take)} arrive at your address, after ${sats(fees)} in fees.`, invoice);
+      }
     });
     if (received !== "claimed") {
       return finish(job, 0, `The Lightning payment ended as ${received}. Nothing left your wallet.`);

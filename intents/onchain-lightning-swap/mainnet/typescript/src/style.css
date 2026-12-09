@@ -44,6 +44,10 @@ details p {
   font-size: 0.85rem;
 }
 
+.network.warn {
+  color: var(--accent);
+}
+
 nav {
   display: grid;
   grid-template-columns: 1fr 1fr;
