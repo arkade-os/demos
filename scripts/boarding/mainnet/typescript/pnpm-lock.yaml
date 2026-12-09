@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@arkade-os/sdk':
-        specifier: ^0.5.1
-        version: 0.5.1
+        specifier: ^0.5.21
+        version: 0.5.21
       '@scure/base':
         specifier: ^2.4.0
         version: 2.4.0
@@ -24,16 +24,19 @@ importers:
 
 packages:
 
-  '@arkade-os/sdk@0.5.1':
-    resolution: {integrity: sha512-7oN45PXB8TuvI2POJ/CLwx0ZJDree0V5OBdr3//MWCbkpkVvJfZEsKJSws1+DiwSEmrHFTCYh4xz0vfoWXxKrg==}
+  '@arkade-os/sdk@0.5.21':
+    resolution: {integrity: sha512-r5U9L14XmuXpfxtKldlPn6mqF2g/PyYWq8SaRNd9WViie045E96Oa0ZA6vAB0GISVqTfEbOfDuSEHJvqPLJz5A==}
     engines: {node: '>=22.13.0 <27'}
     peerDependencies:
+      '@arkade-os/compiler': ^0.1.0 || ^0.2.0
       '@react-native-async-storage/async-storage': '>=1.0.0'
       expo: '>=54.0.0'
       expo-background-task: ~1.0.10 || >=55.0.0
       expo-sqlite: ~16.0.10 || >=55.0.0
       expo-task-manager: ~14.0.9 || >=55.0.0
     peerDependenciesMeta:
+      '@arkade-os/compiler':
+        optional: true
       '@react-native-async-storage/async-storage':
         optional: true
       expo:
@@ -94,6 +97,10 @@ packages:
     resolution: {integrity: sha512-oaTrAziGr3zDLFiMt/yLU3nZuRMawyWQB5X1a0I7s9eGy3JYzX9l8ZXXHyMd64nzbeVFZTewuUShwsZQdK6UCA==}
     engines: {node: '>=20.19.0'}
     hasBin: true
+
+  '@noble/ciphers@2.1.1':
+    resolution: {integrity: sha512-bysYuiVfhxNJuldNXlFEitTVdNnYUc+XNJZd7Qm2a5j1vZHgY+fazadNFWFaMK/2vye0JVlxV3gHmC0WDfAOQw==}
+    engines: {node: '>= 20.19.0'}
 
   '@noble/curves@2.4.0':
     resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
@@ -294,11 +301,13 @@ packages:
 
 snapshots:
 
-  '@arkade-os/sdk@0.5.1':
+  '@arkade-os/sdk@0.5.21':
     dependencies:
       '@bitcoinerlab/descriptors-scure': 3.1.7
       '@marcbachmann/cel-js': 8.0.0
+      '@noble/ciphers': 2.1.1
       '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
       '@noble/secp256k1': 3.0.0
       '@scure/base': 2.4.0
       '@scure/bip39': 2.4.0
@@ -345,6 +354,8 @@ snapshots:
       bip68: 1.0.4
 
   '@marcbachmann/cel-js@8.0.0': {}
+
+  '@noble/ciphers@2.1.1': {}
 
   '@noble/curves@2.4.0':
     dependencies:
