@@ -18,8 +18,9 @@ const BTC = btcOn("arkade", "bitcoin");
 const KEY_STORE = "arkade-swap-mainnet:key";
 const JOB_STORE = "arkade-swap-mainnet:job";
 const TAB_LOCK = "arkade-swap-mainnet";
-// A deposit can pay only after a block confirmation: about 10 minutes, often longer
-const MIN_INVOICE_LIFETIME_S = 3600;
+// A deposit can pay only after a block confirmation: about 10 minutes, often longer.
+// 45 minutes still lets through a 1-hour invoice, the BOLT11 default, pasted a while after it was made.
+const MIN_INVOICE_LIFETIME_S = 2700;
 const FINAL: ReadonlySet<Outcome> = new Set([
   "paid", "claimed", "filled", "refunded", "lapsed", "cancelled", "failed",
 ]);
