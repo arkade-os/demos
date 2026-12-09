@@ -170,7 +170,12 @@ async function runBtcLn(job: Extract<Job, { kind: "btc-ln" }>) {
   if (!job.quoteId) {
     const address = await wallet.getBoardingAddress();
     for (;;) {
-      const balance = await wallet.getBalance();
+      // One failed request mustn't end a wait that can last an hour: try again on the next tick
+      const balance = await wallet.getBalance().catch((e: unknown) => console.warn("Balance check failed", e));
+      if (!balance) {
+        await sleep(5_000);
+        continue;
+      }
       const need = BigInt(job.need);
       if (BigInt(balance.available) >= need) break;
       const missing = need - BigInt(balance.available) - BigInt(balance.boarding.total);
