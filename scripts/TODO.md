@@ -43,7 +43,7 @@
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] virtual hash timelocked contract (VHTLC)
+- [x] hash timelocked contract (HTLC)
   - [x] mainnet
     - [x] typescript
   - [x] testnet
