@@ -13,11 +13,11 @@
     - [ ] typescript
   - [ ] testnet
     - [ ] typescript
-- [ ] delegated renewal
-  - [ ] mainnet
-    - [ ] typescript
-  - [ ] testnet
-    - [ ] typescript
+- [x] delegated renewal (via an executor)
+  - [x] mainnet
+    - [x] typescript
+  - [x] testnet
+    - [x] typescript
 - [x] create + recover subdust outputs (via vtxo manager)
   - [x] mainnet
     - [x] typescript
