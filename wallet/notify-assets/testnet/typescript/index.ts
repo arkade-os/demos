@@ -1,8 +1,8 @@
 import {
   type ExtendedVirtualCoin,
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
+  RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -17,7 +17,7 @@ const SEED_PHRASE =
 const ASSET_ID =
   "952ce3af7dd640a80984962156b63e7b3d3f2726c22f46e14f81daac2297170b0000" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -47,8 +47,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production

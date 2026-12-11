@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@arkade-os/sdk':
-        specifier: ^0.5.1
-        version: 0.5.1
+        specifier: ^0.5.22
+        version: 0.5.22
     devDependencies:
       '@types/node':
         specifier: ^26.6.2
@@ -21,16 +21,19 @@ importers:
 
 packages:
 
-  '@arkade-os/sdk@0.5.1':
-    resolution: {integrity: sha512-7oN45PXB8TuvI2POJ/CLwx0ZJDree0V5OBdr3//MWCbkpkVvJfZEsKJSws1+DiwSEmrHFTCYh4xz0vfoWXxKrg==}
+  '@arkade-os/sdk@0.5.22':
+    resolution: {integrity: sha512-BlWLGqq/tLgcOLsDz9ZFyZbRnOoeRp2WX0PYTHqPFFCi2wgttNgoX5k60icNhv6ZMiFLopnen6WWfeazcUXA/g==}
     engines: {node: '>=22.13.0 <27'}
     peerDependencies:
+      '@arkade-os/compiler': ^0.1.0 || ^0.2.0
       '@react-native-async-storage/async-storage': '>=1.0.0'
       expo: '>=54.0.0'
       expo-background-task: ~1.0.10 || >=55.0.0
       expo-sqlite: ~16.0.10 || >=55.0.0
       expo-task-manager: ~14.0.9 || >=55.0.0
     peerDependenciesMeta:
+      '@arkade-os/compiler':
+        optional: true
       '@react-native-async-storage/async-storage':
         optional: true
       expo:
@@ -92,6 +95,10 @@ packages:
     engines: {node: '>=20.19.0'}
     hasBin: true
 
+  '@noble/ciphers@2.1.1':
+    resolution: {integrity: sha512-bysYuiVfhxNJuldNXlFEitTVdNnYUc+XNJZd7Qm2a5j1vZHgY+fazadNFWFaMK/2vye0JVlxV3gHmC0WDfAOQw==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/curves@2.4.0':
     resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
     engines: {node: '>= 20.19.0'}
@@ -99,9 +106,6 @@ packages:
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
-
-  '@noble/secp256k1@3.0.0':
-    resolution: {integrity: sha512-NJBaR352KyIvj3t6sgT/+7xrNyF9Xk9QlLSIqUGVUYlsnDTAUqY8LOmwpcgEx4AMJXRITQ5XEVHD+mMaPfr3mg==}
 
   '@scure/base@2.4.0':
     resolution: {integrity: sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg==}
@@ -291,12 +295,13 @@ packages:
 
 snapshots:
 
-  '@arkade-os/sdk@0.5.1':
+  '@arkade-os/sdk@0.5.22':
     dependencies:
       '@bitcoinerlab/descriptors-scure': 3.1.7
       '@marcbachmann/cel-js': 8.0.0
+      '@noble/ciphers': 2.1.1
       '@noble/curves': 2.4.0
-      '@noble/secp256k1': 3.0.0
+      '@noble/hashes': 2.4.0
       '@scure/base': 2.4.0
       '@scure/bip39': 2.4.0
       '@scure/btc-signer': 2.4.1
@@ -343,13 +348,13 @@ snapshots:
 
   '@marcbachmann/cel-js@8.0.0': {}
 
+  '@noble/ciphers@2.1.1': {}
+
   '@noble/curves@2.4.0':
     dependencies:
       '@noble/hashes': 2.4.0
 
   '@noble/hashes@2.4.0': {}
-
-  '@noble/secp256k1@3.0.0': {}
 
   '@scure/base@2.4.0': {}
 

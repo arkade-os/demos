@@ -2,7 +2,7 @@ import {
   CLTVMultisigTapscript,
   MnemonicIdentity,
   MultisigTapscript,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -31,7 +31,7 @@ const sellerPubkey = await sellerIdentity.xOnlyPublicKey();
 const arbiterPubkey = await arbiterIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -55,7 +55,7 @@ const escrowTapscript = new VtxoScript([
   }).script,
 ]);
 
-/** 6. Log buyer public key, seller public key, operator public key, delegate public key, tweaked public key, script public key, and address */
+/** 6. Log buyer public key, seller public key, operator public key, tweaked public key, script public key, and address */
 console.log({
   buyerPubkey: hex.encode(buyerPubkey),
   sellerPubkey: hex.encode(sellerPubkey),

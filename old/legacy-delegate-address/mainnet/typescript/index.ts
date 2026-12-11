@@ -2,27 +2,23 @@ import {
   DelegateVtxo,
   MnemonicIdentity,
   type RelativeTimelock,
-  RestArkProvider,
   RestDelegateProvider,
-  networks,
+  RestOperatorProvider,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const DELEGATE_URL = "https://delegate.arkade.money" as const;
 
 /** 1. Create user identity */
-const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
-  isMainnet: false,
-});
+const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 
 /** 2. Extract user x-only public key */
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -59,7 +55,5 @@ console.log({
   exitTimelock,
   tweakedPubKey: hex.encode(delegatedTapscript.tweakedPublicKey),
   scriptPubKey: hex.encode(delegatedTapscript.pkScript),
-  address: delegatedTapscript
-    .address(networks.mutinynet.hrp, operatorPubkey)
-    .encode(),
+  address: delegatedTapscript.address(undefined, operatorPubkey).encode(),
 });
