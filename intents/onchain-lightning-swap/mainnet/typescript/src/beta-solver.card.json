@@ -1,0 +1,54 @@
+{
+  "version": 0,
+  "name": "beta-solver",
+  "discovery_pubkey": "66422c952f8dcb96e4d0c3f049cd1e265b8461b916d9913c65c2494b64b4e3ce",
+  "transports": {
+    "nostr": {
+      "relays": [
+        "wss://nostr.arkade.sh"
+      ]
+    }
+  },
+  "markets": [
+    {
+      "base_asset": {
+        "id": "arkade:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "bolt11:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "fee_bps": 35,
+      "min_base_amount": "335",
+      "max_base_amount": "400000",
+      "min_quote_amount": "335",
+      "max_quote_amount": "400000"
+    },
+    {
+      "base_asset": {
+        "id": "arkade:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "bitcoin:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "fee_bps": 40,
+      "fee_flat": "3000",
+      "min_base_amount": "0",
+      "max_base_amount": "0",
+      "min_quote_amount": "10000",
+      "max_quote_amount": "500000"
+    }
+  ],
+  "sig": "46b0ee6abc629dabfd0db53bb18363f9ceef88f51bee1c094b44d779a04806dda602adb9939c67a471b1abe33a9b151a7fe4799a15de8f51b2d0f28e6b17c232"
+}

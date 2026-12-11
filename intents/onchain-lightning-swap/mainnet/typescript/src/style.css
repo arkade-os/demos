@@ -1,0 +1,181 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --card: #181b22;
+  --line: #2a2f3a;
+  --text: #e8eaf0;
+  --muted: #9aa1b2;
+  --accent: #f7931a;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  display: grid;
+  place-items: start center;
+  min-height: 100vh;
+}
+
+main {
+  width: min(28rem, calc(100vw - 2rem));
+  margin: 3rem 0;
+}
+
+main[inert] {
+  opacity: 0.5;
+}
+
+header {
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.network,
+.label,
+footer,
+details p {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.network.warn {
+  color: var(--accent);
+}
+
+nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin: 1.5rem 0 1rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+nav button {
+  background: none;
+  color: var(--muted);
+}
+
+nav button[aria-selected="true"] {
+  background: var(--line);
+  color: var(--text);
+}
+
+form,
+#status,
+details {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+label {
+  font-size: 0.9rem;
+}
+
+input,
+textarea {
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+
+button {
+  padding: 0.7rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #111;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+ol {
+  margin: 0;
+  padding-left: 1.3rem;
+  color: var(--muted);
+}
+
+li.done {
+  color: var(--text);
+}
+
+li.done::marker {
+  content: "✓  ";
+  color: #4caf50;
+}
+
+li.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+#qr svg {
+  display: block;
+  width: 14rem;
+  margin: 0 auto;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+code {
+  display: block;
+  padding: 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--bg);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.blur {
+  filter: blur(4px);
+  cursor: pointer;
+}
+
+details {
+  margin-top: 1rem;
+}
+
+details form {
+  padding: 0;
+  border: 0;
+}
+
+summary {
+  cursor: pointer;
+}
+
+footer {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+a {
+  color: var(--accent);
+}

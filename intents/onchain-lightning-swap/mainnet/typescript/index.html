@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arkade Swap · mainnet</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main inert>
+      <header>
+        <h1>Arkade Swap</h1>
+        <p class="network warn">mainnet · real bitcoin · preview solver</p>
+      </header>
+
+      <nav role="tablist">
+        <button role="tab" id="tab-btc-ln" aria-selected="true">Bitcoin → Lightning</button>
+        <button role="tab" id="tab-ln-btc" aria-selected="false">Lightning → Bitcoin</button>
+      </nav>
+
+      <form id="form-btc-ln">
+        <label for="invoice">Lightning invoice to pay</label>
+        <textarea id="invoice" rows="4" placeholder="lnbc…" required></textarea>
+        <button type="submit">Get deposit address</button>
+      </form>
+
+      <form id="form-ln-btc" hidden>
+        <label for="address">Bitcoin address to receive at</label>
+        <input id="address" placeholder="bc1…" required />
+        <label for="amount">Amount to receive (sats)</label>
+        <input id="amount" type="number" min="10000" step="1" placeholder="50000" required />
+        <button type="submit">Get Lightning invoice</button>
+      </form>
+
+      <section id="status" aria-live="polite" hidden>
+        <ol id="steps"></ol>
+        <p id="message"></p>
+        <div id="pay-box" hidden>
+          <div id="qr"></div>
+          <p class="label" id="pay-label"></p>
+          <code id="pay-text"></code>
+          <button type="button" id="copy">Copy</button>
+        </div>
+        <button type="button" id="reset" hidden>New swap</button>
+      </section>
+
+      <details id="wallet" open>
+        <summary>Swap wallet · <span id="balance">…</span></summary>
+        <p>
+          Each swap passes through an Arkade wallet kept in this browser. Keep
+          this tab open until a swap completes. If a swap refunds, the sats
+          return to this wallet.
+        </p>
+        <p>
+          Onchain withdrawals start at 10,000 sats, plus the solver's fee. A
+          smaller balance can still pay a Lightning invoice: the Bitcoin →
+          Lightning tab spends this balance first.
+        </p>
+        <p class="label">Recovery key (keep it secret)</p>
+        <code id="key" class="blur" tabindex="0" title="Click to reveal"></code>
+        <form id="withdraw">
+          <label for="withdraw-address">Send the whole balance to a Bitcoin address</label>
+          <input id="withdraw-address" placeholder="bc1…" required />
+          <button type="submit">Withdraw</button>
+        </form>
+      </details>
+
+      <footer>
+        Built on
+        <a href="https://docs.arkadeos.com/intents">Arkade Intents</a>.
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
