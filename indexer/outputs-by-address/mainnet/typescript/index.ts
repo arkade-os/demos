@@ -2,7 +2,7 @@ import { ArkAddress, RestIndexerProvider } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
 const ADDRESS =
-  "ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8" as const;
+  "ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameeq5ydpgnhyjuyzeun9sycc5gek0d0a4yphmje25s9lwqdfafk0027450qg" as const;
 
 /** 1. Connect to indexer */
 const indexer = new RestIndexerProvider();
