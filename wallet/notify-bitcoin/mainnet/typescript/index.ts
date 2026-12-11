@@ -5,7 +5,7 @@ import {
   type ExtendedVirtualCoin,
   MnemonicIdentity,
   RestOperatorProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   Wallet,
   isVirtualCoin,
 } from "@arkade-os/sdk";
@@ -18,7 +18,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
+const EXECUTOR_URL = "https://executor.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -47,7 +47,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 const wallet = await Wallet.create({
   identity,
   operatorProvider: new RestOperatorProvider(),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /** Explicitly configure onchain provider with polling */
   onchainProvider: new EsploraProvider(undefined, {
     forcePolling: true,

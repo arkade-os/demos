@@ -2,14 +2,14 @@ import {
   InMemoryContractRepository,
   InMemoryWalletRepository,
   MnemonicIdentity,
-  RestDelegateProvider,
+  RestExecutorProvider,
   RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
+const EXECUTOR_URL = "https://executor.arkade.sh" as const;
 
 /** 1. Create identity */
 const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
@@ -18,7 +18,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 const wallet = await Wallet.create({
   identity,
   operatorProvider: new RestOperatorProvider(),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -44,3 +44,7 @@ console.log({
   arkadeAddress: await wallet.getAddress(),
   boardingAddress: await wallet.getBoardingAddress(),
 });
+
+/** 4. Graceful shutdown */
+console.log("Disposing wallet...");
+await wallet.dispose();

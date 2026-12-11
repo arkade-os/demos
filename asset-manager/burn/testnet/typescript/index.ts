@@ -1,6 +1,6 @@
 import {
   MnemonicIdentity,
-  RestDelegateProvider,
+  RestExecutorProvider,
   RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
@@ -14,7 +14,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 const IGNORE_ASSETS = [
   "3dcc62d9d8437f8f80249eaf2c62b1af612aff49c1bd6a904628c95c7b4f9eaa0000",
@@ -50,7 +50,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const wallet = await Wallet.create({
   identity,
   operatorProvider: new RestOperatorProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
