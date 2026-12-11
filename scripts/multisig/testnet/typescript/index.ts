@@ -4,7 +4,6 @@ import {
   MultisigTapscript,
   networks,
   RestOperatorProvider,
-  RestDelegateProvider,
   VtxoScript,
   type RelativeTimelock,
 } from "@arkade-os/sdk";
@@ -15,7 +14,6 @@ const ALICE_SEED_PHRASE =
 const BOB_SEED_PHRASE =
   "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
 
 /** 1. Create user identities */
 const aliceIdentity = MnemonicIdentity.fromMnemonic(ALICE_SEED_PHRASE, {
@@ -42,22 +40,11 @@ const exitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Connect to delegate */
-const delegate = new RestDelegateProvider(DELEGATE_URL);
-const delegateInfo = await delegate.getDelegateInfo();
-
-/** 7. Extract delegate x-only public key */
-const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
-
-/** 8. Construct 2-2 multisig tapscript with support for operator co-spend, delegation, and unilateral exit */
+/** 6. Construct 2-2 multisig tapscript with support for operator co-spend and an exit path */
 const multisigTapscript = new VtxoScript([
   // 2-2 spend with operator
   MultisigTapscript.encode({
     pubkeys: [alicePubkey, bobPubkey, operatorPubkey],
-  }).script,
-  // 2-2 renewal via delegate
-  MultisigTapscript.encode({
-    pubkeys: [alicePubkey, bobPubkey, delegatePubkey, operatorPubkey],
   }).script,
   // 2-2 spend without operator (unilateral exit)
   CSVMultisigTapscript.encode({
@@ -66,12 +53,11 @@ const multisigTapscript = new VtxoScript([
   }).script,
 ]);
 
-/** 9. Log Alice public key, Bob public key, operator public key, delegate public key, exit timelock, tweaked public key, script public key, and address */
+/** 7. Log Alice public key, Bob public key, operator public key, exit timelock, tweaked public key, script public key, and address */
 console.log({
   alicePubkey: hex.encode(alicePubkey),
   bobPubkey: hex.encode(bobPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
-  delegatePubkey: hex.encode(delegatePubkey),
   exitTimelock,
   tweakedPubKey: hex.encode(multisigTapscript.tweakedPublicKey),
   scriptPubKey: hex.encode(multisigTapscript.pkScript),

@@ -1,16 +1,13 @@
 import {
   DefaultVtxo,
-  DelegateVtxo,
   MnemonicIdentity,
   type RelativeTimelock,
-  RestDelegateProvider,
   RestOperatorProvider,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
 
 /** 1. Create user identity */
 const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
@@ -38,24 +35,11 @@ const boardingExitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Connect to delegate */
-const delegate = new RestDelegateProvider(DELEGATE_URL);
-const delegateInfo = await delegate.getDelegateInfo();
-
-/** 7. Extract delegate x-only public key */
-const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
-
-/** 8. Construct default + delegated + boarding tapscripts for each deprecated signer */
+/** 6. Construct default + boarding tapscripts for each deprecated signer */
 const deprecatedTapscripts = deprecatedOperatorPubkeys.map((operatorPubkey) => {
   const paymentTapscript = new DefaultVtxo.Script({
     pubKey: userPubkey,
     serverPubKey: operatorPubkey,
-    csvTimelock: unilateralExitTimelock,
-  });
-  const delegatedTapscript = new DelegateVtxo.Script({
-    pubKey: userPubkey,
-    serverPubKey: operatorPubkey,
-    delegatePubKey: delegatePubkey,
     csvTimelock: unilateralExitTimelock,
   });
   const boardingTapscript = new DefaultVtxo.Script({
@@ -66,20 +50,14 @@ const deprecatedTapscripts = deprecatedOperatorPubkeys.map((operatorPubkey) => {
   return {
     operatorPubkey,
     paymentTapscript,
-    delegatedTapscript,
     boardingTapscript,
   } as const;
 });
 
-/** 9. Log user public key, operator public key, delegate pubkey (if applicable), exit timelock, tweaked public key, script public key, and address for each deprecated tapscript */
+/** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and address for each deprecated tapscript */
 console.log(
   deprecatedTapscripts.flatMap(
-    ({
-      operatorPubkey,
-      paymentTapscript,
-      delegatedTapscript,
-      boardingTapscript,
-    }) => [
+    ({ operatorPubkey, paymentTapscript, boardingTapscript }) => [
       {
         userPubkey: hex.encode(userPubkey),
         operatorPubkey: hex.encode(operatorPubkey),
@@ -87,15 +65,6 @@ console.log(
         tweakedPubKey: hex.encode(paymentTapscript.tweakedPublicKey),
         scriptPubKey: hex.encode(paymentTapscript.pkScript),
         address: paymentTapscript.address(undefined, operatorPubkey).encode(),
-      },
-      {
-        userPubkey: hex.encode(userPubkey),
-        operatorPubkey: hex.encode(operatorPubkey),
-        delegatePubkey: hex.encode(delegatePubkey),
-        exitTimelock: unilateralExitTimelock,
-        tweakedPubKey: hex.encode(delegatedTapscript.tweakedPublicKey),
-        scriptPubKey: hex.encode(delegatedTapscript.pkScript),
-        address: delegatedTapscript.address(undefined, operatorPubkey).encode(),
       },
       {
         userPubkey: hex.encode(userPubkey),

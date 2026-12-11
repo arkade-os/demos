@@ -55,7 +55,7 @@ const escrowTapscript = new VtxoScript([
   }).script,
 ]);
 
-/** 6. Log buyer public key, seller public key, operator public key, delegate public key, tweaked public key, script public key, and address */
+/** 6. Log buyer public key, seller public key, operator public key, tweaked public key, script public key, and address */
 console.log({
   buyerPubkey: hex.encode(buyerPubkey),
   sellerPubkey: hex.encode(sellerPubkey),

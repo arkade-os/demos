@@ -3,11 +3,6 @@
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] delegated payment tapscript
-  - [x] mainnet
-    - [x] typescript
-  - [x] testnet
-    - [x] typescript
 - [ ] custom boarding tapscript (raw tapscript: user + operator, user exit, backup key recovery)
   - [ ] mainnet
     - [ ] typescript
@@ -28,7 +23,7 @@
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] multisig tapscript (2-2 alice + bob, including delegate + renewal paths)
+- [x] multisig tapscript (2-2 alice + bob)
   - [x] mainnet
     - [x] typescript
   - [x] testnet

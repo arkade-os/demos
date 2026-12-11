@@ -53,8 +53,7 @@ const recoveryTimelock = {
  * 6. Construct custom boarding tapscript
  *
  * The operator accepts any script in which every path without a CSV delay
- * includes the operator's key. This script has no delegate path, and the
- * operator doesn't require one.
+ * includes the operator's key.
  */
 const customBoardingTapscript = new VtxoScript([
   // user + operator (boarding spends this path)

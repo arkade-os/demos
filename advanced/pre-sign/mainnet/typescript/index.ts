@@ -2,11 +2,10 @@ import {
   buildOffchainTx,
   combineTapscriptSigs,
   CSVMultisigTapscript,
-  DelegateVtxo,
+  DefaultVtxo,
   MnemonicIdentity,
   networks,
   type RelativeTimelock,
-  RestDelegateProvider,
   RestIndexerProvider,
   RestOperatorProvider,
   Transaction,
@@ -16,7 +15,6 @@ import { base64, hex } from "@scure/base";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const NETWORK = networks.bitcoin;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
 const EXPLORER_URL = "https://arkade.space" as const;
 
 /** 1. Create user identity */
@@ -43,25 +41,17 @@ const checkpointTapscript = CSVMultisigTapscript.decode(
   hex.decode(operatorInfo.checkpointTapscript),
 );
 
-/** 7. Connect to delegate */
-const delegate = new RestDelegateProvider(DELEGATE_URL);
-const delegateInfo = await delegate.getDelegateInfo();
-
-/** 8. Extract delegate x-only public key */
-const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
-
-/** 9. Construct delegated payment contract */
-const contract = new DelegateVtxo.Script({
+/** 7. Construct default payment contract */
+const contract = new DefaultVtxo.Script({
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
-  delegatePubKey: delegatePubkey,
   csvTimelock: exitTimelock,
 });
 
-/** 10. Connect to indexer */
+/** 8. Connect to indexer */
 const indexer = new RestIndexerProvider();
 
-/** 11. Fetch outputs (ignore assets) */
+/** 9. Fetch outputs (ignore assets) */
 const outputs = await indexer
   .getVtxos({
     spendableOnly: true,
@@ -69,7 +59,7 @@ const outputs = await indexer
   })
   .then(({ vtxos }) => vtxos.filter((output) => !output.assets?.length));
 
-/** 12. Calculate balance */
+/** 10. Calculate balance */
 const balance = outputs.reduce(
   (total, output) => total + BigInt(output.value),
   0n,
@@ -81,7 +71,7 @@ if (balance < 330n) {
   });
 }
 
-/** 13. Construct first transaction (consolidation) */
+/** 11. Construct first transaction (consolidation) */
 const { arkTx: consolidationTx, checkpoints: consolidationCheckpoints } =
   buildOffchainTx(
     outputs.map(({ txid, vout, value }) => ({
@@ -100,7 +90,7 @@ const { arkTx: consolidationTx, checkpoints: consolidationCheckpoints } =
     checkpointTapscript,
   );
 
-/** 14. Construct second transaction (split) */
+/** 12. Construct second transaction (split) */
 const consolidationOutput = consolidationTx.getOutput(0)!;
 const splitCount = Math.floor(Number(balance / 330n));
 const { arkTx: splitTx, checkpoints: splitCheckpoints } = buildOffchainTx(
@@ -126,7 +116,7 @@ const { arkTx: splitTx, checkpoints: splitCheckpoints } = buildOffchainTx(
   checkpointTapscript,
 );
 
-/** 15. Sign everything at once */
+/** 13. Sign everything at once */
 const signedConsolidationTx = await userIdentity.sign(consolidationTx);
 const userSignedConsolidationCheckpoints = await Promise.all(
   consolidationCheckpoints.map((checkpoint) => userIdentity.sign(checkpoint)),
@@ -137,7 +127,7 @@ const userSignedSplitCheckpoints = await Promise.all(
 );
 
 /**
- * 16. Submit first tx to server
+ * 14. Submit first tx to server
  * Checkpoints go unsigned, with the user's signatures added at finalization:
  * arkd v0.9.22+ finalizes on submit when checkpoints arrive already signed,
  * and the explicit finalize below would then be rejected
@@ -148,7 +138,7 @@ const { signedCheckpointTxs: serverSignedConsolidationCheckpoints } =
     consolidationCheckpoints.map((tx) => base64.encode(tx.toPSBT())),
   );
 
-/** 17. Merge first checkpoint signatures */
+/** 15. Merge first checkpoint signatures */
 const finalizedConsolidationCheckpoints =
   serverSignedConsolidationCheckpoints.map((checkpoint) => {
     const serverSignedCheckpoint = Transaction.fromPSBT(
@@ -160,7 +150,7 @@ const finalizedConsolidationCheckpoints =
     return combineTapscriptSigs(userSignedCheckpoint, serverSignedCheckpoint);
   });
 
-/** 18. Finalize first tx with server */
+/** 16. Finalize first tx with server */
 await operator.finalizeTx(
   consolidationTx.id,
   finalizedConsolidationCheckpoints.map((checkpoint) =>
@@ -177,14 +167,14 @@ console.log(
  */
 await new Promise((resolve) => setTimeout(resolve, 1000));
 
-/** 19. Submit second tx to server (checkpoints unsigned, as in step 16) */
+/** 17. Submit second tx to server (checkpoints unsigned, as in step 14) */
 const { signedCheckpointTxs: serverSignedSplitCheckpoints } =
   await operator.submitTx(
     base64.encode(signedSplitTx.toPSBT()),
     splitCheckpoints.map((tx) => base64.encode(tx.toPSBT())),
   );
 
-/** 20. Merge second checkpoint signatures */
+/** 18. Merge second checkpoint signatures */
 const finalizedSplitCheckpoints = serverSignedSplitCheckpoints.map(
   (checkpoint) => {
     const serverSignedCheckpoint = Transaction.fromPSBT(
@@ -197,7 +187,7 @@ const finalizedSplitCheckpoints = serverSignedSplitCheckpoints.map(
   },
 );
 
-/** 21. Finalize second tx with server */
+/** 19. Finalize second tx with server */
 await operator.finalizeTx(
   splitTx.id,
   finalizedSplitCheckpoints.map((checkpoint) =>
