@@ -16,6 +16,11 @@ const SEED_PHRASE =
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
 const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
+/**
+ * The testnet demos share this public seed phrase, so its wallet holds
+ * assets that other people test with. The demo burns every asset in the
+ * wallet except the ones listed here.
+ */
 const IGNORE_ASSETS = [
   "3dcc62d9d8437f8f80249eaf2c62b1af612aff49c1bd6a904628c95c7b4f9eaa0000",
   "952ce3af7dd640a80984962156b63e7b3d3f2726c22f46e14f81daac2297170b0000",
