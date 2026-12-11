@@ -15,7 +15,7 @@ const BOB_SEED_PHRASE =
   "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong" as const;
 const PREIMAGE =
   "c860df09616fa70b534e555fc42da51bb809b3eb524b75c002b4a92a931f1fb3" as const;
-const REFUND_LOCKTIME = 1775000000n as const; // 31 March 2026
+const REFUND_LOCKTIME = BigInt(Math.floor(Date.now() / 1000)) + 24n * 60n * 60n; // 24 hours from now
 const AMOUNT = 10_000n as const; // sats
 
 /** 1. Create sender + receiver identities */
