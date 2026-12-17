@@ -1,7 +1,7 @@
 import {
   CLTVMultisigTapscript,
   MnemonicIdentity,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -22,16 +22,13 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 
-/**
- * 5. Construct tapscript with single CLTV timelock path
- * Note: Delegate path intentionally excluded, as there is currently no mechanism for preventing the user + delegate collaborating to bypass the timelock
- */
+/** 5. Construct tapscript with single CLTV timelock path */
 const cltvTapscript = new VtxoScript([
   CLTVMultisigTapscript.encode({
     pubkeys: [userPubkey, operatorPubkey],

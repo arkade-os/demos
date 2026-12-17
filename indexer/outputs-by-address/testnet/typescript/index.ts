@@ -2,7 +2,7 @@ import { ArkAddress, RestIndexerProvider } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
 const ADDRESS =
-  "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84fv7fwu6sqrrdnjqlnqu59lq0nvzzu0d8usv7xjvcpyzt35whucrkca56d" as const;
+  "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85rkyqxh7ks24lwa7muqep3d62w4vwmxv9c4xdlpucq5mlpcvfnf6xptycd" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
 
 /** 1. Connect to indexer */

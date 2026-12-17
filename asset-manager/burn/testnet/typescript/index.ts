@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
+  RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -14,12 +14,14 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
-const IGNORE_ASSETS = [
-  "3dcc62d9d8437f8f80249eaf2c62b1af612aff49c1bd6a904628c95c7b4f9eaa0000",
-  "952ce3af7dd640a80984962156b63e7b3d3f2726c22f46e14f81daac2297170b0000",
-];
+/**
+ * The testnet demos share this public seed phrase, so its wallet holds
+ * assets that other people test with. The demo burns only the assets that
+ * the issue demo creates, which it finds by their tickers.
+ */
+const ISSUED_TICKERS = ["TA", "ctrl-TA"];
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -49,8 +51,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -71,20 +73,30 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch asset balances */
+/** 4. Get asset manager */
+const manager = wallet.assetManager;
+
+/** 5. Fetch asset balances */
 const assets = await wallet.getBalance().then((balance) => balance.assets);
 
-/** 5. Filter assets to burn */
-const toBurn = assets.filter(({ assetId }) => !IGNORE_ASSETS.includes(assetId));
+/** 6. Keep only the assets the issue demo creates */
+const tickers = await Promise.all(
+  assets.map(({ assetId }) =>
+    manager
+      .getAssetDetails(assetId)
+      .then((details) => details.metadata?.ticker),
+  ),
+);
+const toBurn = assets.filter((_, index) =>
+  ISSUED_TICKERS.includes(tickers[index] ?? ""),
+);
 
 if (!toBurn.length) {
-  throw new Error("Could not find any assets to burn", {
-    cause: await wallet.getAddress(),
-  });
+  throw new Error(
+    "Could not find any assets to burn. Run the issue demo first.",
+    { cause: await wallet.getAddress() },
+  );
 }
-
-/** 6. Get asset manager */
-const manager = wallet.assetManager;
 
 /** 7. Burn assets */
 const burnResults: Array<{

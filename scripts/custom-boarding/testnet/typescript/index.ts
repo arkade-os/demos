@@ -3,7 +3,7 @@ import {
   MnemonicIdentity,
   MultisigTapscript,
   networks,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
   type RelativeTimelock,
 } from "@arkade-os/sdk";
@@ -28,7 +28,7 @@ const userPubkey = await userIdentity.xOnlyPublicKey();
 const backupPubkey = await backupIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -53,8 +53,7 @@ const recoveryTimelock = {
  * 6. Construct custom boarding tapscript
  *
  * The operator accepts any script in which every path without a CSV delay
- * includes the operator's key. This script has no delegate path, and the
- * operator doesn't require one.
+ * includes the operator's key.
  */
 const customBoardingTapscript = new VtxoScript([
   // user + operator (boarding spends this path)
