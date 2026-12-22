@@ -63,13 +63,31 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch spendable outputs */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Fetch spendable outputs */
 const outputs = await wallet.getVtxos({
   /** Exclude recoverable (non-spendable) outputs */
   withRecoverable: false,
 });
 
-/** 5. Log spendable outputs (map to basic details) */
+/** 6. Log spendable outputs (map to basic details) */
 console.log(
   outputs.map(({ txid, vout, value, isPreconfirmed }) => ({
     txid,
@@ -79,7 +97,7 @@ console.log(
   })),
 );
 
-/** 6. Graceful shutdown */
+/** 7. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

@@ -67,11 +67,29 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch available balance */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Fetch available balance */
 const { available, assets } = await wallet.getBalance();
 
 /**
- * 5. Create 2 subdust outputs
+ * 6. Create 2 subdust outputs
  * The mainnet operator refuses outputs below its dust amount, so this step
  * fails on mainnet; the testnet version runs the whole flow
  */
@@ -109,7 +127,7 @@ console.log(
 // Wait another 500ms
 await new Promise((resolve) => setTimeout(resolve, 500));
 
-/** 5. Settle into single output */
+/** 6. Settle into single output */
 const manager = await wallet.getVtxoManager();
 
 const settlementTxid = await manager.recoverVtxos((event) => {
@@ -121,7 +139,7 @@ console.log(
   `Settlement complete: ${EXPLORER_URL}/commitment-tx/${settlementTxid}`,
 );
 
-/** 6. Graceful shutdown */
+/** 7. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

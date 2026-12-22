@@ -73,13 +73,31 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Get asset manager */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Get asset manager */
 const manager = wallet.assetManager;
 
-/** 5. Fetch asset balances */
+/** 6. Fetch asset balances */
 const assets = await wallet.getBalance().then((balance) => balance.assets);
 
-/** 6. Keep only the assets the issue demo creates */
+/** 7. Keep only the assets the issue demo creates */
 const tickers = await Promise.all(
   assets.map(({ assetId }) =>
     manager
@@ -98,7 +116,7 @@ if (!toBurn.length) {
   );
 }
 
-/** 7. Burn assets */
+/** 8. Burn assets */
 const burnResults: Array<{
   assetId: string;
   amount: bigint;
@@ -123,10 +141,10 @@ for (const asset of toBurn) {
   }
 }
 
-/** 8. Print summary */
+/** 9. Print summary */
 console.log(burnResults.flat());
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

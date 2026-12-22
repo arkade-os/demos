@@ -67,8 +67,26 @@ const wallet = await Wallet.create({
   },
 });
 
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
 /**
- * 4. Pick an asset to watch. The testnet demos share this public seed
+ * 5. Pick an asset to watch. The testnet demos share this public seed
  * phrase, so the assets in its wallet change as people test. The demo
  * watches the first asset the wallet holds.
  */
@@ -82,13 +100,13 @@ if (!ASSET_ID) {
   });
 }
 
-/** 5. Get initial output set */
+/** 6. Get initial output set */
 const outputs = await wallet.getVtxos({
   /** Include recoverable (non-spendable) outputs */
   withRecoverable: true,
 });
 
-/** 6. Flat map into asset 'bundles' (multiple assets can live on the same output) */
+/** 7. Flat map into asset 'bundles' (multiple assets can live on the same output) */
 const extractAssetBundles = (outputs: ExtendedVirtualCoin[]) =>
   outputs.flatMap(({ txid, vout, isPreconfirmed, isSwept, isSpent, assets }) =>
     (assets || [])
@@ -106,7 +124,7 @@ const extractAssetBundles = (outputs: ExtendedVirtualCoin[]) =>
 
 console.log("Initial asset bundles:", extractAssetBundles(outputs));
 
-/** 7. Subscribe for incoming funds */
+/** 8. Subscribe for incoming funds */
 const stopNotifying = await wallet.notifyIncomingFunds(async (event) => {
   /** Ignore boarding inputs */
   if (event.type === "utxo") return;
@@ -125,7 +143,7 @@ console.log("Filtering for asset ID:", ASSET_ID);
 console.log("Deposit address:", await wallet.getAddress());
 console.log("(press Enter to close)");
 
-/** 8. Graceful shutdown */
+/** 9. Graceful shutdown */
 if (process.stdin.isTTY) {
   process.stdin.resume();
   process.stdin.once("data", async () => {
