@@ -289,8 +289,15 @@ setInterval(refreshBalance, 10_000);
 
 const saved = localStorage.getItem(JOB_STORE);
 if (saved) {
-  const job = JSON.parse(saved) as Job;
-  if (job.kind !== "withdraw") selectTab(job.kind);
-  run(job);
+  let job: Job | undefined;
+  try {
+    job = JSON.parse(saved) as Job;
+  } catch {
+    localStorage.removeItem(JOB_STORE); // unreadable, so start fresh rather than lock the page
+  }
+  if (job) {
+    if (job.kind !== "withdraw") selectTab(job.kind);
+    run(job);
+  }
 }
 document.querySelector("main")!.inert = false;
