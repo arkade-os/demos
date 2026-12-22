@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -11,15 +11,15 @@ import {
 } from "@arkade-os/sdk/repositories/sqlite";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-/** When to process the delegation request */
-const DELEGATE_IN_SECONDS = 60 as const;
+/** Seconds before a batch expires that the executor renews an output */
+const RENEWAL_WINDOW_SECONDS = 30 * 60;
+/** The most one renewal may take from an output, in sats */
+const MAX_FEE_SATS = 1_000;
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
-const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
-const ONE_DAY_IN_SECONDS = 259_200 as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
 console.log("Initalizing SQLite database...");
@@ -49,7 +49,7 @@ const wallet = await Wallet.create({
     isMainnet: false,
   }),
   arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -70,142 +70,41 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 3. Fetch delegable outputs */
-console.log("Fetching delegable outputs...");
-const contractManager = await wallet.getContractManager();
-let delegableOutputs = await contractManager
-  .getContractsWithVtxos({
-    /** Filter only for scripts with delegate path */
-    type: "delegate",
-  })
-  .then((contractsWithOutputs) =>
-    contractsWithOutputs
-      .flatMap(({ vtxos }) => vtxos)
-      /** Filter out spent or unrolled outputs */
-      .filter((output) => !(output.isSpent || output.isUnrolled)),
-  );
-
-if (!delegableOutputs.length) {
-  throw new Error("No delegable outputs:", {
-    cause: await wallet.getAddress(),
-  });
-}
-
-/** 4. Sweep previously settled outputs (if necessary)
+/** 3. Register boarding and renewal with the executor
  *
- * Delegation requests will be rejected if any of the inputs are invalid,
- * which includes recently settled virtual outputs.
- *
- * Spending them replaces them with a single preconfirmed output.
- *
+ * Call both at every startup. They are idempotent, and the executor drops a
+ * registration that never receives a coin. Both throw when the renewal window
+ * is under 180 seconds or not shorter than a batch's lifetime.
  */
-const settledOutputs = delegableOutputs.filter(
-  (output) => output.settledBy?.length,
-);
+const executor = await wallet.getExecutorManager();
 
-const earliestCreatedAt = settledOutputs.reduce(
-  (earliest, output) =>
-    output.createdAt.getTime() / 1000 < earliest
-      ? output.createdAt.getTime() / 1000
-      : earliest,
-  Infinity,
-);
-
-if (
-  settledOutputs.length === delegableOutputs.length &&
-  Math.floor(Date.now() / 1000) - earliestCreatedAt < ONE_DAY_IN_SECONDS
-) {
-  throw new Error(
-    "All outputs in this wallet are already settled and less than 24 hours old",
-    {
-      cause: await wallet.getAddress(),
-    },
-  );
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
 }
 
-if (settledOutputs.length > 0) {
-  console.log("Sweeping previously settled outputs to self...");
-  const sweepTxid = await wallet.sendSelectedVtxosToSelf(settledOutputs);
-  console.log(`Swept: ${EXPLORER_URL}/tx/${sweepTxid}`);
-  /** Wait 500ms for indexer to update */
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  /** Refresh delegable outputs */
-  delegableOutputs = await contractManager
-    .getContractsWithVtxos({
-      type: "delegate",
-    })
-    .then((contractsWithOutputs) =>
-      contractsWithOutputs
-        .flatMap(({ vtxos }) => vtxos)
-        /** Filter out spent, unrolled, or settled outputs */
-        .filter(
-          (output) =>
-            !(output.isSpent || output.isUnrolled || output.settledBy?.length),
-        ),
-    );
-}
+const { version } = await executor.getInfo();
+console.log(`Executor ${EXECUTOR_URL} runs ${version}`);
 
-/** 5. Check delegable total is at least the dust amount + delegate fee */
-const delegateManager = await wallet.getDelegateManager();
+const params = {
+  renewalWindow: RENEWAL_WINDOW_SECONDS,
+  maxFee: MAX_FEE_SATS,
+} as const;
 
-if (!delegateManager) {
-  throw new Error("Could not initalize delegate manager");
-}
+console.log("Registering boarding...");
+const boarding = await executor.registerBoarding(params);
+console.log("Registering renewal...");
+const renewal = await executor.registerRenewal(params);
 
-const delegableTotal = delegableOutputs.reduce(
-  (total, output) => BigInt(output.value) + total,
-  0n,
-);
+/** 4. Show the delegated addresses
+ *
+ * The executor renews every output paid to the renewal address and boards
+ * every deposit to the boarding address. `getAddress()` now returns the
+ * renewal address, so read it each time you show it rather than storing it.
+ */
+console.log(`Pay here to have the executor renew: ${renewal.address}`);
+console.log(`Deposit onchain here to have it board: ${boarding.address}`);
 
-const { fee: _fee } = await delegateManager.getDelegateInfo();
-const fee = BigInt(_fee);
-
-if (delegableTotal < wallet.dustAmount + fee) {
-  throw new Error("Delegable total is under dust amount:", {
-    cause: {
-      address: await wallet.getAddress(),
-      total: delegableTotal,
-      dust: wallet.dustAmount,
-      fee: fee,
-      need: wallet.dustAmount + fee - delegableTotal,
-    },
-  });
-}
-
-/** 6. Submit delegation request */
-console.log(
-  `Requesting delegation of ${delegableOutputs.length} output(s):`,
-  delegableOutputs.map(({ txid, vout }) => `${txid}:${vout}`),
-);
-const { failed, delegated } = await delegateManager.delegate(
-  /** Outputs to renew */
-  delegableOutputs,
-  /** Where to send them */
-  await wallet.getAddress(),
-  /** When to process the request */
-  new Date(Date.now() + DELEGATE_IN_SECONDS * 1000),
-);
-
-if (delegated.length) {
-  console.log(
-    `Delegated renewal of ${delegated.length} output(s):`,
-    delegated.map(({ txid, vout }) => `${txid}:${vout}`),
-  );
-}
-
-if (delegated.length < delegableOutputs.length) {
-  throw new Error(
-    `Delegation failed for ${delegableOutputs.length - delegated.length} output(s):`,
-    {
-      cause: failed,
-    },
-  );
-}
-
-/** 7. Graceful shutdown */
-console.log("Disposing contract manager...");
-await contractManager.dispose();
-
+/** 5. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 
