@@ -3,8 +3,8 @@ import {
   ArkadeCashCreateError,
   MnemonicIdentity,
   networks,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -22,7 +22,7 @@ const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const NETWORK = networks.mutinynet;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
@@ -53,8 +53,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -75,7 +75,25 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Check available balance */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Check available balance */
 const { available } = await wallet.getBalance();
 
 if (available < CASH_AMOUNT) {
@@ -85,7 +103,7 @@ if (available < CASH_AMOUNT) {
 }
 
 /**
- * 5. Create note
+ * 6. Create note
  *
  * Generates a fresh key, sends CASH_AMOUNT to an ordinary output locked to
  * that key, and returns the key (plus the contract parameters) as a string.
@@ -100,7 +118,7 @@ const cash = await wallet.createCash(CASH_AMOUNT).catch((error) => {
 });
 
 /**
- * 6. Hand over note (before anything else can fail)
+ * 7. Hand over note (before anything else can fail)
  *
  * It's a bearer instrument, so treat it like cash: send it privately, and
  * claim it promptly. Unclaimed past its batch expiry, the operator sweeps it
@@ -111,7 +129,7 @@ console.log(
   `Claim it with: (cd ../../../claim/testnet/typescript && pnpm install && pnpm dev ${cash})\n`,
 );
 
-/** 7. Decode note */
+/** 8. Decode note */
 const note = ArkadeCash.fromString(cash);
 
 console.log("Decoded note:", {
@@ -121,7 +139,7 @@ console.log("Decoded note:", {
 });
 
 /**
- * 8. Find the output the note controls
+ * 9. Find the output the note controls
  * The wallet doesn't list it (the note's key owns it), so query the indexer
  */
 const { vtxos: outputs } = await wallet.indexerProvider.getVtxos({
@@ -134,7 +152,7 @@ for (const { txid, vout, value } of outputs) {
   });
 }
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

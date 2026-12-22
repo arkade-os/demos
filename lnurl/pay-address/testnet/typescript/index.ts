@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -25,7 +25,7 @@ const MAX_FEE = 100n as const;
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
@@ -56,8 +56,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -78,7 +78,25 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Check available balance */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Check available balance */
 const { available } = await wallet.getBalance();
 const required = AMOUNT + Number(MAX_FEE);
 
@@ -88,12 +106,12 @@ if (available < required) {
   });
 }
 
-/** 5. Resolve Lightning address (LUD-16) */
+/** 6. Resolve Lightning address (LUD-16) */
 const payer = createLnurlClient();
 const payRequest = await payer.resolve(LIGHTNING_ADDRESS);
 
 /**
- * 6. Request invoice
+ * 7. Request invoice
  *
  * The receiver's wallet isn't connected, so lnurl-server quotes a
  * Lightning -> Arkade swap with a solver and returns the solver's hold
@@ -114,7 +132,7 @@ if (invoice.kind !== "bolt11" || !invoice.verify) {
 console.log(`Invoice for ${AMOUNT} sats: ${invoice.pr}`);
 
 /**
- * 7. Create swap client (this wallet's Lightning wallet)
+ * 8. Create swap client (this wallet's Lightning wallet)
  * Swap records go in the same SQLite database, so a re-run resumes them
  */
 const swapClient = createSwapClient({
@@ -124,7 +142,7 @@ const swapClient = createSwapClient({
 await swapClient.ready;
 
 /**
- * 8. Pay invoice (Arkade -> Lightning)
+ * 9. Pay invoice (Arkade -> Lightning)
  * Locks AMOUNT plus the fee in a swap contract that the solver can only
  * claim by revealing the invoice's preimage
  */
@@ -146,7 +164,7 @@ swapClient.onUpdate((update) => {
 });
 
 /**
- * 9. Wait for the receiver's confirmation (LUD-21)
+ * 10. Wait for the receiver's confirmation (LUD-21)
  * Settles once lnurl-server has claimed the funds for the offline wallet,
  * and the returned preimage is the proof of payment. This throws after the
  * timeout. The swap stays in the database: a re-run resumes it, and refunds
@@ -162,7 +180,7 @@ if (status.kind === "bolt11") {
   console.log(`Paid ${LIGHTNING_ADDRESS}, preimage: ${status.preimage}`);
 }
 
-/** 10. Graceful shutdown */
+/** 11. Graceful shutdown */
 console.log("Disposing swap client...");
 await swapClient[Symbol.asyncDispose]();
 

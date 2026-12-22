@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -25,7 +25,7 @@ const USERNAME = "arkade-demos" as const;
 const SEED_PHRASE =
   "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 /** Hosted lnurl-server (github.com/ArkLabsHQ/lnurl-server), with offline receive */
 const LNURL_URL = "https://lnurl.mutinynet.arkade.sh" as const;
 
@@ -57,8 +57,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -80,14 +80,32 @@ const wallet = await Wallet.create({
   },
 });
 
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
 /**
- * 4. Connect to lnurl-server
+ * 5. Connect to lnurl-server
  * The wallet signs a per-domain session token, which owns its addresses there
  */
 const lnurl = arkadeLnurl({ wallet, baseUrl: LNURL_URL });
 
 /**
- * 5. Claim Lightning address
+ * 6. Claim Lightning address
  *
  * Registers the name (re-claiming one you own is fine), then binds the
  * wallet's Arkade address and claim public key to it. That binding is what
@@ -101,7 +119,7 @@ const receiver = await lnurl.claim({ username: USERNAME });
 console.log(`Lightning address: ${receiver.lightningAddress}`);
 console.log(`LNURL: ${receiver.lnurl}`);
 
-/** 6. Show how payers can pay it */
+/** 7. Show how payers can pay it */
 const { paymentOptions, minSendable, maxSendable } =
   await receiver.payRequest();
 
@@ -116,7 +134,7 @@ console.log(
 );
 
 /**
- * 7. Show payments received so far (recorded by the server)
+ * 8. Show payments received so far (recorded by the server)
  * One page holds the 50 least recently changed records:
  * pass `since: nextSince` to fetch the next page
  */
@@ -133,11 +151,11 @@ console.log(
     })),
 );
 
-/** 8. Fetch balance */
+/** 9. Fetch balance */
 const { available } = await wallet.getBalance();
 console.log(`Available balance: ${available} sats`);
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

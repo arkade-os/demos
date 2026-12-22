@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -18,7 +18,7 @@ const CASH = process.argv[2];
 const SEED_PHRASE =
   "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 
 if (!CASH) {
   throw new Error("Pass the note to claim: pnpm dev tarkadecash1...");
@@ -52,8 +52,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -74,11 +74,29 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch balance before claiming */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Fetch balance before claiming */
 const { available: before } = await wallet.getBalance();
 
 /**
- * 5. Claim note
+ * 6. Claim note
  *
  * Sweeps every spendable output at the note's address to this wallet,
  * signing with the key the note carries. Outputs the operator already swept
@@ -96,12 +114,12 @@ console.log("Claimed note:", {
   unclaimed: unclaimed.vtxos,
 });
 
-/** 6. Fetch balance after claiming */
+/** 7. Fetch balance after claiming */
 const { available: after } = await wallet.getBalance();
 
 console.log(`Available balance: ${before} -> ${after} sats`);
 
-/** 7. Graceful shutdown */
+/** 8. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

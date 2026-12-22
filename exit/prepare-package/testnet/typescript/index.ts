@@ -2,8 +2,7 @@ import {
   type ExitOptions,
   MnemonicIdentity,
   OnchainWallet,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
   serializeExitPackage,
   UnilateralExit,
   Wallet,
@@ -23,7 +22,6 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "legal winner thank year wave sausage worth useful legal winner thank yellow" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 const MEMPOOL_URL = "https://mutinynet.com" as const;
 const PACKAGE_PATH = "exit-package.json" as const;
@@ -56,8 +54,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -100,7 +97,7 @@ if (!outputs.length) {
 const withAssets = outputs.filter((output) => output.assets?.length);
 
 if (withAssets.length) {
-  throw new Error("Unilateral exit carries BTC only: move the assets first", {
+  throw new Error("An exit carries BTC only: move the assets first", {
     cause: withAssets.map(({ txid, vout }) => `${txid}:${vout}`),
   });
 }
