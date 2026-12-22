@@ -10,7 +10,6 @@
   "dependencies": {
     "@arkade-os/sdk": "^0.5.17",
     "@arkade-os/swap": "^0.1.19",
-    "nostr-tools": "^2.26.1",
     "uqr": "^0.1.3"
   },
   "devDependencies": {
