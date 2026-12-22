@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -14,7 +14,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
@@ -46,7 +46,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const wallet = await Wallet.create({
   identity,
   arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -67,10 +67,28 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Get asset manager */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Get asset manager */
 const manager = wallet.assetManager;
 
-/** 5. Issue control asset */
+/** 6. Issue control asset */
 const { arkTxId: controlIssueTxid, assetId: controlAssetId } =
   await manager.issue({
     amount: 1n,
@@ -85,7 +103,7 @@ const { arkTxId: controlIssueTxid, assetId: controlAssetId } =
 
 console.log(`Issued control asset: ${EXPLORER_URL}/tx/${controlIssueTxid}`);
 
-/** 6. Issue asset with control asset */
+/** 7. Issue asset with control asset */
 const { arkTxId: issueTxid, assetId } = await manager.issue({
   amount: 100n /** 1, adjusted for 2 decimals */,
   controlAssetId,
@@ -100,7 +118,7 @@ const { arkTxId: issueTxid, assetId } = await manager.issue({
 
 console.log(`Issued asset with control asset: ${EXPLORER_URL}/tx/${issueTxid}`);
 
-/** 7. Reissue asset with control asset */
+/** 8. Reissue asset with control asset */
 const reissueTxid = await manager.reissue({
   amount: 100n /** 1, adjusted for 2 decimals */,
   assetId,
@@ -108,7 +126,7 @@ const reissueTxid = await manager.reissue({
 
 console.log(`Reissued asset: ${EXPLORER_URL}/tx/${reissueTxid}`);
 
-/** 8. Print summary */
+/** 9. Print summary */
 console.log({
   controlAssetId,
   controlIssueTxid,
@@ -117,7 +135,7 @@ console.log({
   reissueTxid,
 });
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

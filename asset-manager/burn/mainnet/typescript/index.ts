@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -13,7 +13,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
+const EXECUTOR_URL = "https://executor.arkade.sh" as const;
 const EXPLORER_URL = "https://arkade.space" as const;
 const IGNORE_ASSETS = [
   "42a8ca80bbb75e9703f5374a9c60d79cea781916069e714a37a888f8a2fd49280000",
@@ -47,7 +47,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 const wallet = await Wallet.create({
   identity,
   arkProvider: new RestArkProvider(),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -68,10 +68,28 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch asset balances */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Fetch asset balances */
 const assets = await wallet.getBalance().then((balance) => balance.assets);
 
-/** 5. Filter assets to burn */
+/** 6. Filter assets to burn */
 const toBurn = assets.filter(({ assetId }) => !IGNORE_ASSETS.includes(assetId));
 
 if (!toBurn.length) {
@@ -80,10 +98,10 @@ if (!toBurn.length) {
   });
 }
 
-/** 6. Get asset manager */
+/** 7. Get asset manager */
 const manager = wallet.assetManager;
 
-/** 7. Burn assets */
+/** 8. Burn assets */
 const burnResults: Array<{
   assetId: string;
   amount: bigint;
@@ -108,10 +126,10 @@ for (const asset of toBurn) {
   }
 }
 
-/** 8. Print summary */
+/** 9. Print summary */
 console.log(burnResults.flat());
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

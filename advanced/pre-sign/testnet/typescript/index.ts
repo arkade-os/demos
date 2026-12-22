@@ -2,22 +2,26 @@ import {
   buildOffchainTx,
   combineTapscriptSigs,
   CSVMultisigTapscript,
-  DelegateVtxo,
+  ExecutorContractHandler,
   MnemonicIdentity,
   networks,
-  type RelativeTimelock,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   RestIndexerProvider,
   Transaction,
 } from "@arkade-os/sdk";
 import { base64, hex } from "@scure/base";
 
+/** Seconds before a batch expires that the executor renews an output */
+const RENEWAL_WINDOW_SECONDS = 30 * 60;
+/** The most one renewal may take from an output, in sats */
+const MAX_FEE_SATS = 1_000;
+
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const NETWORK = networks.mutinynet;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Create user identity */
@@ -25,46 +29,52 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
   isMainnet: false,
 });
 
-/** 2. Extract user x-only public key */
-const userPubkey = await userIdentity.xOnlyPublicKey();
+/** 2. Extract user compressed public key */
+const userPubkey = await userIdentity.compressedPublicKey();
 
 /** 3. Connect to operator */
 const operator = new RestArkProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
-/** 4. Extract operator x-only public key */
-const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
+/** 4. Express the operator's unilateral exit delay as a BIP 68 sequence */
+const operatorExitDelay = Number(operatorInfo.unilateralExitDelay);
+const exitDelay =
+  operatorExitDelay < 512
+    ? operatorExitDelay /** blocks */
+    : (1 << 22) | (operatorExitDelay >> 9); /** seconds, in units of 512 */
 
-/** 5. Extract operator unilateral exit timelock */
-const exitTimelock = {
-  value: BigInt(operatorInfo.unilateralExitDelay),
-  type: "seconds",
-} as const satisfies RelativeTimelock;
+/** 5. Connect to executor */
+const executor = new RestExecutorProvider(EXECUTOR_URL);
+const executorInfo = await executor.getInfo();
 
 /** 6. Extract operator checkpoint tapscript */
 const checkpointTapscript = CSVMultisigTapscript.decode(
   hex.decode(operatorInfo.checkpointTapscript),
 );
 
-/** 7. Connect to delegate */
-const delegate = new RestDelegateProvider(DELEGATE_URL);
-const delegateInfo = await delegate.getDelegateInfo();
+/** 7. Construct the executor's delegated contract
+ *
+ * The same contract `registerRenewal` gives a wallet with these params, so a
+ * registered executor renews its outputs. The owner and the operator spend it
+ * through `forfeit()`, the contract's `collabSpend` function.
+ */
+const contract = ExecutorContractHandler.createScript(
+  ExecutorContractHandler.serializeParams({
+    template: "renewal",
+    owner: userPubkey,
+    exitDelay,
+    renewalWindow: RENEWAL_WINDOW_SECONDS,
+    maxFee: MAX_FEE_SATS,
+    batchCosignerPubKey: hex.decode(executorInfo.batchCosignerPubkey),
+    operatorPubKey: hex.decode(executorInfo.operatorPubkey),
+  }),
+);
+const operatorPubkey = contract.options.serverPubKey;
 
-/** 8. Extract delegate x-only public key */
-const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
-
-/** 9. Construct delegated payment contract */
-const contract = new DelegateVtxo.Script({
-  pubKey: userPubkey,
-  serverPubKey: operatorPubkey,
-  delegatePubKey: delegatePubkey,
-  csvTimelock: exitTimelock,
-});
-
-/** 10. Connect to indexer */
+/** 8. Connect to indexer */
 const indexer = new RestIndexerProvider(OPERATOR_URL);
 
-/** 11. Fetch outputs (ignore assets) */
+/** 9. Fetch outputs (ignore assets) */
 const outputs = await indexer
   .getVtxos({
     spendableOnly: true,
@@ -72,7 +82,7 @@ const outputs = await indexer
   })
   .then(({ vtxos }) => vtxos.filter((output) => !output.assets?.length));
 
-/** 12. Calculate balance */
+/** 10. Calculate balance */
 const balance = outputs.reduce(
   (total, output) => total + BigInt(output.value),
   0n,
@@ -84,7 +94,7 @@ if (balance < 330n) {
   });
 }
 
-/** 13. Construct first transaction (consolidation) */
+/** 11. Construct first transaction (consolidation) */
 const { arkTx: consolidationTx, checkpoints: consolidationCheckpoints } =
   buildOffchainTx(
     outputs.map(({ txid, vout, value }) => ({
@@ -93,6 +103,7 @@ const { arkTx: consolidationTx, checkpoints: consolidationCheckpoints } =
       value,
       tapLeafScript: contract.forfeit(),
       tapTree: contract.encode(),
+      operatorKeyTweaks: contract.operatorKeyTweaks,
     })),
     [
       {
@@ -103,7 +114,7 @@ const { arkTx: consolidationTx, checkpoints: consolidationCheckpoints } =
     checkpointTapscript,
   );
 
-/** 14. Construct second transaction (split) */
+/** 12. Construct second transaction (split) */
 const consolidationOutput = consolidationTx.getOutput(0)!;
 const splitCount = Math.floor(Number(balance / 330n));
 const { arkTx: splitTx, checkpoints: splitCheckpoints } = buildOffchainTx(
@@ -114,6 +125,7 @@ const { arkTx: splitTx, checkpoints: splitCheckpoints } = buildOffchainTx(
       value: Number(consolidationOutput.amount!),
       tapLeafScript: contract.forfeit(),
       tapTree: contract.encode(),
+      operatorKeyTweaks: contract.operatorKeyTweaks,
     },
   ],
   [
@@ -129,7 +141,7 @@ const { arkTx: splitTx, checkpoints: splitCheckpoints } = buildOffchainTx(
   checkpointTapscript,
 );
 
-/** 15. Sign everything at once */
+/** 13. Sign everything at once */
 const signedConsolidationTx = await userIdentity.sign(consolidationTx);
 const userSignedConsolidationCheckpoints = await Promise.all(
   consolidationCheckpoints.map((checkpoint) => userIdentity.sign(checkpoint)),
@@ -140,7 +152,7 @@ const userSignedSplitCheckpoints = await Promise.all(
 );
 
 /**
- * 16. Submit first tx to server
+ * 14. Submit first tx to server
  * Checkpoints go unsigned, with the user's signatures added at finalization:
  * arkd v0.9.22+ finalizes on submit when checkpoints arrive already signed,
  * and the explicit finalize below would then be rejected
@@ -151,7 +163,7 @@ const { signedCheckpointTxs: serverSignedConsolidationCheckpoints } =
     consolidationCheckpoints.map((tx) => base64.encode(tx.toPSBT())),
   );
 
-/** 17. Merge first checkpoint signatures */
+/** 15. Merge first checkpoint signatures */
 const finalizedConsolidationCheckpoints =
   serverSignedConsolidationCheckpoints.map((checkpoint) => {
     const serverSignedCheckpoint = Transaction.fromPSBT(
@@ -163,7 +175,7 @@ const finalizedConsolidationCheckpoints =
     return combineTapscriptSigs(userSignedCheckpoint, serverSignedCheckpoint);
   });
 
-/** 18. Finalize first tx with server */
+/** 16. Finalize first tx with server */
 await operator.finalizeTx(
   consolidationTx.id,
   finalizedConsolidationCheckpoints.map((checkpoint) =>
@@ -180,14 +192,14 @@ console.log(
  */
 await new Promise((resolve) => setTimeout(resolve, 1000));
 
-/** 19. Submit second tx to server (checkpoints unsigned, as in step 16) */
+/** 17. Submit second tx to server (checkpoints unsigned, as in step 14) */
 const { signedCheckpointTxs: serverSignedSplitCheckpoints } =
   await operator.submitTx(
     base64.encode(signedSplitTx.toPSBT()),
     splitCheckpoints.map((tx) => base64.encode(tx.toPSBT())),
   );
 
-/** 20. Merge second checkpoint signatures */
+/** 18. Merge second checkpoint signatures */
 const finalizedSplitCheckpoints = serverSignedSplitCheckpoints.map(
   (checkpoint) => {
     const serverSignedCheckpoint = Transaction.fromPSBT(
@@ -200,7 +212,7 @@ const finalizedSplitCheckpoints = serverSignedSplitCheckpoints.map(
   },
 );
 
-/** 21. Finalize second tx with server */
+/** 19. Finalize second tx with server */
 await operator.finalizeTx(
   splitTx.id,
   finalizedSplitCheckpoints.map((checkpoint) =>
