@@ -2,5 +2,4 @@
 - [ ] generate onchain address
 - [ ] build + submit offchain tx
 - [ ] finalize pending transactions
-- [ ] boltz swaps
 - [ ] manual subscriptions to indexer
