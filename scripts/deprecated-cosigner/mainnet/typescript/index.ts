@@ -1,30 +1,36 @@
 import {
   DefaultVtxo,
-  DelegateVtxo,
+  ExecutorContractHandler,
   MnemonicIdentity,
   type RelativeTimelock,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 
+/** Seconds before a batch expires that the executor renews an output */
+const RENEWAL_WINDOW_SECONDS = 30 * 60;
+/** The most one renewal may take from an output, in sats */
+const MAX_FEE_SATS = 1_000;
+
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
+const EXECUTOR_URL = "https://executor.arkade.sh" as const;
 
 /** 1. Create user identity */
 const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 
-/** 2. Extract user x-only public key */
-const userPubkey = await userIdentity.xOnlyPublicKey();
+/** 2. Extract user compressed and x-only public keys */
+const userCompressedPubkey = await userIdentity.compressedPublicKey();
+const userPubkey = userCompressedPubkey.slice(1);
 
 /** 3. Connect to operator */
 const operator = new RestArkProvider();
 const operatorInfo = await operator.getInfo();
 
-/** 4. Extract deprecated operator x-only public keys */
+/** 4. Extract deprecated operator compressed public keys */
 const deprecatedOperatorPubkeys = operatorInfo.deprecatedSigners.map(
-  ({ pubkey }) => hex.decode(pubkey).slice(1),
+  ({ pubkey }) => hex.decode(pubkey),
 );
 
 /** 5. Extract operator unilateral + boarding exit timelocks */
@@ -38,26 +44,37 @@ const boardingExitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Connect to delegate */
-const delegate = new RestDelegateProvider(DELEGATE_URL);
-const delegateInfo = await delegate.getDelegateInfo();
+/** 6. Express the unilateral exit delay as a BIP 68 sequence */
+const operatorExitDelay = Number(operatorInfo.unilateralExitDelay);
+const exitDelay =
+  operatorExitDelay < 512
+    ? operatorExitDelay /** blocks */
+    : (1 << 22) | (operatorExitDelay >> 9); /** seconds, in units of 512 */
 
-/** 7. Extract delegate x-only public key */
-const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
+/** 7. Connect to executor */
+const executor = new RestExecutorProvider(EXECUTOR_URL);
+const executorInfo = await executor.getInfo();
 
-/** 8. Construct default + delegated + boarding tapscripts for each deprecated signer */
-const deprecatedTapscripts = deprecatedOperatorPubkeys.map((operatorPubkey) => {
+/** 8. Construct default, delegated and boarding tapscripts for each deprecated signer */
+const deprecatedTapscripts = deprecatedOperatorPubkeys.map((signerPubkey) => {
+  const operatorPubkey = signerPubkey.slice(1);
   const paymentTapscript = new DefaultVtxo.Script({
     pubKey: userPubkey,
     serverPubKey: operatorPubkey,
     csvTimelock: unilateralExitTimelock,
   });
-  const delegatedTapscript = new DelegateVtxo.Script({
-    pubKey: userPubkey,
-    serverPubKey: operatorPubkey,
-    delegatePubKey: delegatePubkey,
-    csvTimelock: unilateralExitTimelock,
-  });
+  /** The executor's delegated contract, as a wallet registered it under this signer */
+  const delegatedTapscript = ExecutorContractHandler.createScript(
+    ExecutorContractHandler.serializeParams({
+      template: "renewal",
+      owner: userCompressedPubkey,
+      exitDelay,
+      renewalWindow: RENEWAL_WINDOW_SECONDS,
+      maxFee: MAX_FEE_SATS,
+      batchCosignerPubKey: hex.decode(executorInfo.batchCosignerPubkey),
+      operatorPubKey: signerPubkey,
+    }),
+  );
   const boardingTapscript = new DefaultVtxo.Script({
     pubKey: userPubkey,
     serverPubKey: operatorPubkey,
@@ -71,7 +88,7 @@ const deprecatedTapscripts = deprecatedOperatorPubkeys.map((operatorPubkey) => {
   } as const;
 });
 
-/** 9. Log user public key, operator public key, delegate pubkey (if applicable), exit timelock, tweaked public key, script public key, and address for each deprecated tapscript */
+/** 9. Log user public key, operator public key, executor batch cosigner public key (if applicable), exit timelock, tweaked public key, script public key, and address for each deprecated tapscript */
 console.log(
   deprecatedTapscripts.flatMap(
     ({
@@ -91,7 +108,7 @@ console.log(
       {
         userPubkey: hex.encode(userPubkey),
         operatorPubkey: hex.encode(operatorPubkey),
-        delegatePubkey: hex.encode(delegatePubkey),
+        batchCosignerPubkey: executorInfo.batchCosignerPubkey,
         exitTimelock: unilateralExitTimelock,
         tweakedPubKey: hex.encode(delegatedTapscript.tweakedPublicKey),
         scriptPubKey: hex.encode(delegatedTapscript.pkScript),

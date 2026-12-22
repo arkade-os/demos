@@ -66,21 +66,21 @@ const wallet = await Wallet.create({
 
 /** 4. Register renewal with the executor
  *
- * Call it at every startup: it is idempotent. The wallet's address is then the
- * delegated contract, whose outputs and assets the executor renews.
+ * Idempotent, so call it at every startup. The wallet's address is then the
+ * delegated contract, whose outputs the executor renews. If registration
+ * fails, the wallet renews its outputs itself.
  */
 const executor = await wallet.getExecutorManager();
-
-if (!executor) {
-  throw new Error("Could not initialize executor manager");
-}
-
-await executor.registerRenewal({
-  /** Seconds before a batch expires that the executor renews an output */
-  renewalWindow: 30 * 60,
-  /** The most one renewal may take from an output, in sats */
-  maxFee: 1_000,
-});
+await executor
+  ?.registerRenewal({
+    /** Seconds before a batch expires that the executor renews an output */
+    renewalWindow: 30 * 60,
+    /** The most one renewal may take from an output, in sats */
+    maxFee: 1_000,
+  })
+  .catch((error: unknown) =>
+    console.warn("Renewal registration failed:", error),
+  );
 
 /** 5. Get asset manager */
 const manager = wallet.assetManager;

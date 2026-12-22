@@ -3,7 +3,7 @@
 import {
   MnemonicIdentity,
   RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -16,7 +16,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -47,7 +47,7 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const wallet = await Wallet.create({
   identity,
   arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -67,6 +67,24 @@ const wallet = await Wallet.create({
     contractRepository: new SQLiteContractRepository(sqlExecutor),
   },
 });
+
+/** Register renewal with the executor
+ *
+ * Idempotent, so call it at every startup. The wallet's address is then the
+ * delegated contract, whose outputs the executor renews. If registration
+ * fails, the wallet renews its outputs itself.
+ */
+const executor = await wallet.getExecutorManager();
+await executor
+  ?.registerRenewal({
+    /** Seconds before a batch expires that the executor renews an output */
+    renewalWindow: 30 * 60,
+    /** The most one renewal may take from an output, in sats */
+    maxFee: 1_000,
+  })
+  .catch((error: unknown) =>
+    console.warn("Renewal registration failed:", error),
+  );
 
 /** 4. Finalize pending transactions */
 const finalizeResult = await wallet.finalizePendingTxs();
