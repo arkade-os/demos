@@ -1,0 +1,14 @@
+{
+  "name": "typescript-delegate-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node index.ts"
+  },
+  "dependencies": {
+    "@arkade-os/sdk": "^0.4.47",
+    "@scure/base": "^2.2.0",
+    "@scure/bip39": "^2.2.0",
+    "@scure/btc-signer": "^2.2.0"
+  }
+}
