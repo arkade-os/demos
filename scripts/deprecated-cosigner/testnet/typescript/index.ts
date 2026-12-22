@@ -67,7 +67,11 @@ const deprecatedTapscripts = deprecatedOperatorPubkeys.map((signerPubkey) => {
     serverPubKey: operatorPubkey,
     csvTimelock: unilateralExitTimelock,
   });
-  /** The executor's delegated contract, as a wallet registered it under this signer */
+  /**
+   * The executor's delegated contract, as a wallet registered it under this
+   * signer. It uses the executor's current batch cosigner key, so it finds no
+   * outputs registered before the executor rotated that key.
+   */
   const delegatedTapscript = ExecutorContractHandler.createScript(
     ExecutorContractHandler.serializeParams({
       template: "renewal",
