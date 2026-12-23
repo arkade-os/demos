@@ -1,4 +1,4 @@
-import { RestArkProvider, SingleKey, Wallet } from "@arkade-os/sdk";
+import { RestOperatorProvider, SingleKey, Wallet } from "@arkade-os/sdk";
 import {
   btcOn,
   createSwapClient,
@@ -57,7 +57,7 @@ if (!keyHex) {
 }
 const wallet = await Wallet.create({
   identity: SingleKey.fromHex(keyHex),
-  arkProvider: new RestArkProvider(OPERATOR_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   // The default settlement config boards confirmed deposits by itself, about once a minute
 });
 const client = createSwapClient({
