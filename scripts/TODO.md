@@ -1,19 +1,14 @@
-- [x] boarding tapscript
+- [x] boarding taptree
   - [x] mainnet
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] delegated payment tapscript
-  - [x] mainnet
-    - [x] typescript
-  - [x] testnet
-    - [x] typescript
-- [ ] custom boarding tapscript (raw tapscript: user + operator, user exit, backup key recovery)
+- [ ] custom boarding taptree (raw tapscripts: user + operator, user exit, backup key recovery)
   - [ ] mainnet
     - [ ] typescript
   - [x] testnet
     - [x] typescript
-- [x] deprecated cosigner tapscripts
+- [x] deprecated cosigner taptrees
   - [x] mainnet
     - [x] typescript
   - [x] testnet
@@ -23,17 +18,17 @@
     - [ ] typescript
   - [ ] testnet
     - [ ] typescript
-- [x] escrow tapscript (buyer + seller agree, dispute resolution via arbiter, timelock buyer refund)
+- [x] escrow taptree (buyer + seller agree, dispute resolution via arbiter, timelock buyer refund)
   - [x] mainnet
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] multisig tapscript (2-2 alice + bob, including delegate + renewal paths)
+- [x] multisig taptree (2-2 alice + bob)
   - [x] mainnet
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] basic payment tapscript
+- [x] basic payment taptree
   - [x] mainnet
     - [x] typescript
   - [x] testnet
@@ -48,7 +43,7 @@
     - [x] typescript
   - [x] testnet
     - [x] typescript
-- [x] virtual hash timelocked contract (VHTLC)
+- [x] hash timelocked contract (HTLC)
   - [x] mainnet
     - [x] typescript
   - [x] testnet

@@ -2,7 +2,7 @@ import {
   DefaultVtxo,
   MnemonicIdentity,
   type RelativeTimelock,
-  RestArkProvider,
+  RestOperatorProvider,
   networks,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -20,7 +20,7 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -32,21 +32,21 @@ const exitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Construct boarding tapscript */
+/** 6. Construct boarding taptree */
 const BOARDING_SCRIPT_OPTIONS = {
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
   csvTimelock: exitTimelock,
 } as const satisfies DefaultVtxo.Options;
 
-const boardingTapscript = new DefaultVtxo.Script(BOARDING_SCRIPT_OPTIONS);
+const boardingTapTree = new DefaultVtxo.Script(BOARDING_SCRIPT_OPTIONS);
 
 /** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and onchain address */
 console.log({
   userPubkey: hex.encode(userPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
   exitTimelock,
-  tweakedPubKey: hex.encode(boardingTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(boardingTapscript.pkScript),
-  address: boardingTapscript.onchainAddress(networks.mutinynet),
+  tweakedPubKey: hex.encode(boardingTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(boardingTapTree.pkScript),
+  address: boardingTapTree.onchainAddress(networks.mutinynet),
 });
