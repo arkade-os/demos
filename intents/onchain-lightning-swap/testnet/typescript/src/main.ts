@@ -280,7 +280,8 @@ function onSubmit(id: string, start: () => Promise<void>) {
     busy = true;
     const button = $<HTMLFormElement>(id).querySelector("button")!;
     button.disabled = true;
-    start().catch(fail).finally(() => {
+    // Through then(), a synchronous throw in start() still reaches fail and finally
+    Promise.resolve().then(start).catch(fail).finally(() => {
       busy = false;
       button.disabled = false;
     });
