@@ -43,11 +43,11 @@ fn main() -> anyhow::Result<()> {
         hex::encode(xonly.serialize())
     );
 
-    /* 5. Generate standard tapscript (key-path spend, no script tree) */
-    println!("Generating standard tapscript...");
+    /* 5. Generate standard Taproot output (key-path spend, no script tree) */
+    println!("Generating standard Taproot output...");
     let standard_address = Address::p2tr(&secp, xonly, None, Network::Bitcoin);
 
-    /* 6. Encode standard tapscript as bech32m address */
+    /* 6. Encode standard Taproot output as bech32m address */
     println!(
         "Encoded standard address at path m/86'/0'/0'/0/0: ['{}']",
         standard_address

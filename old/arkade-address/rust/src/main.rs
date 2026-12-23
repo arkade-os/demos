@@ -63,8 +63,8 @@ async fn main() -> anyhow::Result<()> {
         hex::encode(server_xonly.serialize())
     );
 
-    // 7. Generate default tapscript
-    println!("Generating default tapscript...");
+    // 7. Generate default taptree
+    println!("Generating default taptree...");
     let unspendable_key: PublicKey = UNSPENDABLE_KEY.parse()?;
     let (unspendable_xonly, _) = unspendable_key.inner.x_only_public_key();
 
@@ -82,7 +82,7 @@ async fn main() -> anyhow::Result<()> {
         .finalize(&secp, unspendable_xonly)
         .map_err(|_| anyhow::anyhow!("failed to finalize default taproot"))?;
 
-    // 8. Encode default tapscript as Arkade address
+    // 8. Encode default taptree as Arkade address
     let default_address = ArkAddress::new(network, server_xonly, default_spend_info.output_key());
     println!(
         "Generated default Arkade address: ['{}']",
@@ -104,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
         hex::encode(delegate_xonly.serialize())
     );
 
-    // 11. Generate delegate tapscript
+    // 11. Generate delegate taptree
     let delegate_script = multisig_3_of_3_script(user_xonly, delegate_xonly, server_xonly);
 
     let mut builder = TaprootBuilder::new();
@@ -121,7 +121,7 @@ async fn main() -> anyhow::Result<()> {
         .finalize(&secp, unspendable_xonly)
         .map_err(|_| anyhow::anyhow!("failed to finalize delegate taproot"))?;
 
-    // 12. Encode delegate tapscript as Arkade address
+    // 12. Encode delegate taptree as Arkade address
     let delegated_address =
         ArkAddress::new(network, server_xonly, delegate_spend_info.output_key());
     println!(

@@ -75,7 +75,7 @@ console.log("Extracted delegate info:", [
   },
 ]);
 
-console.log("Generating delegated user tapscript...");
+console.log("Generating delegated user taptree...");
 const userScript = new DelegateVtxo.Script({
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,

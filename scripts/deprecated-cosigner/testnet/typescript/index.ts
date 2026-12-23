@@ -39,36 +39,36 @@ const boardingExitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Construct default + boarding tapscripts for each deprecated signer */
-const deprecatedTapscripts = deprecatedOperatorPubkeys.map((operatorPubkey) => {
-  const paymentTapscript = new DefaultVtxo.Script({
+/** 6. Construct default + boarding taptrees for each deprecated signer */
+const deprecatedTapTrees = deprecatedOperatorPubkeys.map((operatorPubkey) => {
+  const paymentTapTree = new DefaultVtxo.Script({
     pubKey: userPubkey,
     serverPubKey: operatorPubkey,
     csvTimelock: unilateralExitTimelock,
   });
-  const boardingTapscript = new DefaultVtxo.Script({
+  const boardingTapTree = new DefaultVtxo.Script({
     pubKey: userPubkey,
     serverPubKey: operatorPubkey,
     csvTimelock: boardingExitTimelock,
   });
   return {
     operatorPubkey,
-    paymentTapscript,
-    boardingTapscript,
+    paymentTapTree,
+    boardingTapTree,
   } as const;
 });
 
-/** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and address for each deprecated tapscript */
+/** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and address for each deprecated taptree */
 console.log(
-  deprecatedTapscripts.flatMap(
-    ({ operatorPubkey, paymentTapscript, boardingTapscript }) => [
+  deprecatedTapTrees.flatMap(
+    ({ operatorPubkey, paymentTapTree, boardingTapTree }) => [
       {
         userPubkey: hex.encode(userPubkey),
         operatorPubkey: hex.encode(operatorPubkey),
         exitTimelock: unilateralExitTimelock,
-        tweakedPubKey: hex.encode(paymentTapscript.tweakedPublicKey),
-        scriptPubKey: hex.encode(paymentTapscript.pkScript),
-        address: paymentTapscript
+        tweakedPubKey: hex.encode(paymentTapTree.tweakedPublicKey),
+        scriptPubKey: hex.encode(paymentTapTree.pkScript),
+        address: paymentTapTree
           .address(networks.mutinynet.hrp, operatorPubkey)
           .encode(),
       },
@@ -76,9 +76,9 @@ console.log(
         userPubkey: hex.encode(userPubkey),
         operatorPubkey: hex.encode(operatorPubkey),
         exitTimelock: boardingExitTimelock,
-        tweakedPubKey: hex.encode(boardingTapscript.tweakedPublicKey),
-        scriptPubKey: hex.encode(boardingTapscript.pkScript),
-        address: boardingTapscript.onchainAddress(networks.mutinynet),
+        tweakedPubKey: hex.encode(boardingTapTree.tweakedPublicKey),
+        scriptPubKey: hex.encode(boardingTapTree.pkScript),
+        address: boardingTapTree.onchainAddress(networks.mutinynet),
       },
     ],
   ),

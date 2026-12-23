@@ -28,8 +28,8 @@ const operatorInfo = await operator.getInfo();
 /** 4. Extract operator x-only public key */
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 
-/** 5. Construct tapscript with single CLTV timelock path */
-const cltvTapscript = new VtxoScript([
+/** 5. Construct taptree with single CLTV timelock path */
+const cltvTapTree = new VtxoScript([
   CLTVMultisigTapscript.encode({
     pubkeys: [userPubkey, operatorPubkey],
     absoluteTimelock: ABSOLUTE_TIMELOCK,
@@ -42,7 +42,7 @@ console.log({
   operatorPubkey: hex.encode(operatorPubkey),
   absoluteTimelock: ABSOLUTE_TIMELOCK,
   canSpendAfter: new Date(Number(ABSOLUTE_TIMELOCK) * 1000),
-  tweakedPubKey: hex.encode(cltvTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(cltvTapscript.pkScript),
-  address: cltvTapscript.address(undefined, operatorPubkey).encode(),
+  tweakedPubKey: hex.encode(cltvTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(cltvTapTree.pkScript),
+  address: cltvTapTree.address(undefined, operatorPubkey).encode(),
 });

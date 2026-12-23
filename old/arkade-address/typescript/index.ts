@@ -53,8 +53,8 @@ const operatorInfo = await operator.getInfo();
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 console.log("Extracted operator public key:", [hex.encode(operatorPubkey)]);
 
-/** 7. Generate default tapscript */
-console.log("Generating default tapscript...");
+/** 7. Generate default taptree */
+console.log("Generating default taptree...");
 const defaultPaths = [
   // forfeit (collaborative spend with operator)
   MultisigTapscript.encode({
@@ -69,12 +69,12 @@ const defaultPaths = [
     pubkeys: [userPubkey],
   }).script,
 ];
-const defaultTapscript = new VtxoScript(defaultPaths);
+const defaultTapTree = new VtxoScript(defaultPaths);
 
-/** 8. Encode default tapscript as Arkade address */
+/** 8. Encode default taptree as Arkade address */
 const defaultAddress = new ArkAddress(
   operatorPubkey,
-  defaultTapscript.tweakedPublicKey,
+  defaultTapTree.tweakedPublicKey,
   "ark",
 ).encode();
 console.log("Generated default Arkade address:", [defaultAddress]);
@@ -88,18 +88,18 @@ const delegateInfo = await delegate.getDelegateInfo();
 const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
 console.log("Extracted delegate public key:", [hex.encode(delegatePubkey)]);
 
-/** 11. Generate delegate tapscript */
-const delegateTapscript = new VtxoScript([
+/** 11. Generate delegate taptree */
+const delegateTapTree = new VtxoScript([
   ...defaultPaths,
   MultisigTapscript.encode({
     pubkeys: [userPubkey, delegatePubkey, operatorPubkey],
   }).script,
 ]);
 
-/** 12. Encode delegate tapscript as Arkade address */
+/** 12. Encode delegate taptree as Arkade address */
 const delegatedAddress = new ArkAddress(
   operatorPubkey,
-  delegateTapscript.tweakedPublicKey,
+  delegateTapTree.tweakedPublicKey,
   "ark",
 ).encode();
 console.log("Generated delegated Arkade address:", [delegatedAddress]);

@@ -34,8 +34,8 @@ const exitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Construct 2-2 multisig tapscript with support for operator co-spend and an exit path */
-const multisigTapscript = new VtxoScript([
+/** 6. Construct 2-2 multisig taptree with support for operator co-spend and an exit path */
+const multisigTapTree = new VtxoScript([
   // 2-2 spend with operator
   MultisigTapscript.encode({
     pubkeys: [alicePubkey, bobPubkey, operatorPubkey],
@@ -53,7 +53,7 @@ console.log({
   bobPubkey: hex.encode(bobPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
   exitTimelock,
-  tweakedPubKey: hex.encode(multisigTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(multisigTapscript.pkScript),
-  address: multisigTapscript.address(undefined, operatorPubkey).encode(),
+  tweakedPubKey: hex.encode(multisigTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(multisigTapTree.pkScript),
+  address: multisigTapTree.address(undefined, operatorPubkey).encode(),
 });

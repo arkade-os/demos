@@ -90,7 +90,7 @@ async fn main() -> anyhow::Result<()> {
         delegate_ark_address.encode(),
     );
 
-    println!("Generating delegated user tapscript...");
+    println!("Generating delegated user taptree...");
     // Build the 3-leaf Taproot tree using btcd's AssembleTaprootScriptTree ordering so the
     // output key matches the TypeScript SDK [forfeit, exit, delegate]
     // This produces depths [2, 2, 1] for the three leaves.

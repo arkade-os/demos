@@ -79,12 +79,12 @@ const recoveryTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 7. Construct custom boarding tapscript (same as index.ts) */
+/** 7. Construct custom boarding taptree (same as index.ts) */
 const collaborativeScript = MultisigTapscript.encode({
   pubkeys: [userPubkey, operatorPubkey],
 }).script;
 
-const customBoardingTapscript = new VtxoScript([
+const customBoardingTapTree = new VtxoScript([
   // user + operator (boarding spends this path)
   collaborativeScript,
   // user alone, after the boarding exit delay (unilateral exit)
@@ -98,7 +98,7 @@ const customBoardingTapscript = new VtxoScript([
     timelock: recoveryTimelock,
   }).script,
 ]);
-const boardingAddress = customBoardingTapscript.onchainAddress(
+const boardingAddress = customBoardingTapTree.onchainAddress(
   networks.mutinynet,
 );
 
@@ -112,21 +112,21 @@ const onchain = new EsploraProvider(ESPLORA_URL.mutinynet);
 const coins = await onchain.getCoins(boardingAddress);
 
 /**
- * 9. Attach the custom boarding tapscript to each output
+ * 9. Attach the custom boarding taptree to each output
  *
  * The wallet signs both the batch registration request and the commitment
  * transaction through the user + operator path. The SDK's helper for this,
  * extendCoinWithTapscript, is internal and only accepts DefaultVtxo.Script,
  * so build the inputs here.
  */
-const collaborativeLeaf = customBoardingTapscript.findLeaf(
+const collaborativeLeaf = customBoardingTapTree.findLeaf(
   hex.encode(collaborativeScript),
 );
 const extendedCoins = coins.map((coin) => ({
   ...coin,
   forfeitTapLeafScript: collaborativeLeaf,
   proofTapLeafScript: collaborativeLeaf,
-  tapTree: customBoardingTapscript.encode(),
+  tapTree: customBoardingTapTree.encode(),
 })) satisfies ExtendedCoin[];
 
 /**
@@ -158,7 +158,7 @@ if (!boardingInputs.length) {
 }
 
 /**
- * 11. Register a contract handler for raw tapscripts
+ * 11. Register a contract handler for raw taptrees
  *
  * The wallet needs a contract for this script (step 13), and every contract
  * type needs a handler that rebuilds the script from the contract's params.
@@ -166,8 +166,8 @@ if (!boardingInputs.length) {
  * whole tap tree. It returns no spending paths, because the wallet spends
  * these outputs only by boarding them, with the inputs from step 10.
  */
-const RAW_TAPSCRIPT_HANDLER = {
-  type: "raw-tapscript",
+const RAW_TAPTREE_HANDLER = {
+  type: "raw-taptree",
   createScript: (params) => VtxoScript.decode(hex.decode(params.tapTree)),
   serializeParams: (params) => params,
   deserializeParams: (params) => params,
@@ -176,7 +176,7 @@ const RAW_TAPSCRIPT_HANDLER = {
   getSpendablePaths: () => [],
 } satisfies ContractHandler<Record<string, string>>;
 
-contractHandlers.register(RAW_TAPSCRIPT_HANDLER);
+contractHandlers.register(RAW_TAPTREE_HANDLER);
 
 /** 12. Create wallet */
 const wallet = await Wallet.create({
@@ -203,7 +203,7 @@ const wallet = await Wallet.create({
 });
 
 /**
- * 13. Register the custom boarding tapscript as a contract
+ * 13. Register the custom boarding taptree as a contract
  *
  * The wallet signs an input only if its script matches one of the wallet's
  * contracts, or the wallet's own DefaultVtxo boarding script. It skips any
@@ -216,9 +216,9 @@ const wallet = await Wallet.create({
 const contractManager = await wallet.getContractManager();
 await contractManager.createContract({
   label: "Custom boarding",
-  type: RAW_TAPSCRIPT_HANDLER.type,
-  params: { tapTree: hex.encode(customBoardingTapscript.encode()) },
-  script: hex.encode(customBoardingTapscript.pkScript),
+  type: RAW_TAPTREE_HANDLER.type,
+  params: { tapTree: hex.encode(customBoardingTapTree.encode()) },
+  script: hex.encode(customBoardingTapTree.pkScript),
   address: boardingAddress,
   watch: "retained",
 });

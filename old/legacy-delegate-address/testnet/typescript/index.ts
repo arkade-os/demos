@@ -41,7 +41,7 @@ const delegateInfo = await delegate.getDelegateInfo();
 /** 7. Extract delegate x-only public key */
 const delegatePubkey = hex.decode(delegateInfo.pubkey).slice(1);
 
-/** 8. Construct delegated tapscript */
+/** 8. Construct delegated taptree */
 const DELEGATED_SCRIPT_OPTIONS = {
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
@@ -49,7 +49,7 @@ const DELEGATED_SCRIPT_OPTIONS = {
   csvTimelock: exitTimelock,
 } as const satisfies DelegateVtxo.Options;
 
-const delegatedTapscript = new DelegateVtxo.Script(DELEGATED_SCRIPT_OPTIONS);
+const delegatedTapTree = new DelegateVtxo.Script(DELEGATED_SCRIPT_OPTIONS);
 
 /** 7. Log user public key, operator public key, delegate pubkey, exit timelock, tweaked public key, script public key, and address */
 console.log({
@@ -57,9 +57,9 @@ console.log({
   operatorPubkey: hex.encode(operatorPubkey),
   delegatePubkey: hex.encode(delegatePubkey),
   exitTimelock,
-  tweakedPubKey: hex.encode(delegatedTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(delegatedTapscript.pkScript),
-  address: delegatedTapscript
+  tweakedPubKey: hex.encode(delegatedTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(delegatedTapTree.pkScript),
+  address: delegatedTapTree
     .address(networks.mutinynet.hrp, operatorPubkey)
     .encode(),
 });

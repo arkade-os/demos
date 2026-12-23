@@ -28,21 +28,21 @@ const exitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Construct boarding tapscript */
+/** 6. Construct boarding taptree */
 const BOARDING_SCRIPT_OPTIONS = {
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
   csvTimelock: exitTimelock,
 } as const satisfies DefaultVtxo.Options;
 
-const boardingTapscript = new DefaultVtxo.Script(BOARDING_SCRIPT_OPTIONS);
+const boardingTapTree = new DefaultVtxo.Script(BOARDING_SCRIPT_OPTIONS);
 
 /** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and onchain address */
 console.log({
   userPubkey: hex.encode(userPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
   exitTimelock,
-  tweakedPubKey: hex.encode(boardingTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(boardingTapscript.pkScript),
-  address: boardingTapscript.onchainAddress(),
+  tweakedPubKey: hex.encode(boardingTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(boardingTapTree.pkScript),
+  address: boardingTapTree.onchainAddress(),
 });
