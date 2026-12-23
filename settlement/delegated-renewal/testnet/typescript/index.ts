@@ -55,6 +55,8 @@ if (!executor) {
  * 4. Set delegation parameters
  * renewalWindow: how many seconds before a batch expires the executor renews an output
  * maxFee: the most a renewal may take from an output's value, in sats
+ * renewalWindow must be at least 180 seconds and shorter than a batch's lifetime,
+ * or both register calls throw
  */
 const params = {
   renewalWindow: 30 * 60,
@@ -71,6 +73,8 @@ await executor.registerRenewal(params);
 /**
  * 6. Log delegated addresses (standard + boarding)
  * The executor renews what lands at the first and boards what lands at the second
+ * getAddress() returns the renewal address only while renewal is registered,
+ * so call it each time you show an address instead of storing one
  */
 console.log({
   arkadeAddress: await wallet.getAddress(),
