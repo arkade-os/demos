@@ -31,6 +31,15 @@ type Job =
   | { kind: "ln-btc"; address: string; take: string; give: string; pay: string; maxFee: string; receiveId: string; bolt11: string; quoteId?: string }
   | { kind: "withdraw"; address: string; give: string; quoteId?: string };
 
+/** The fields each kind of job needs, checked before a saved job runs. */
+const NEEDS: Record<Job["kind"], string[]> = {
+  "btc-ln": ["invoice", "need", "fee", "maxFee"],
+  "ln-btc": ["address", "take", "give", "pay", "maxFee", "receiveId", "bolt11"],
+  withdraw: ["address", "give"],
+};
+const isJob = (j: any): j is Job =>
+  Object.hasOwn(NEEDS, j?.kind) && NEEDS[j.kind as Job["kind"]].every((f) => typeof j[f] === "string");
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sats = (n: bigint | number | string) => `${BigInt(n).toLocaleString("en-US")} sats`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -49,6 +58,14 @@ if (!firstTab) {
   throw new Error("Arkade Swap is already open in another tab");
 }
 
+// The page stays inert until the end of this module, so a failed start has to release it
+function startFailed(err: unknown): never {
+  const main = document.querySelector("main")!;
+  main.textContent = `Arkade Swap could not start (${(err as Error).message}). Reload the page to try again.`;
+  main.inert = false;
+  throw err;
+}
+
 // The swap wallet: a key kept in this browser, created on the first visit
 let keyHex = localStorage.getItem(KEY_STORE);
 if (!keyHex) {
@@ -59,13 +76,13 @@ const wallet = await Wallet.create({
   identity: SingleKey.fromHex(keyHex),
   operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   // The default settlement config boards confirmed deposits by itself, about once a minute
-});
+}).catch(startFailed);
 const client = createSwapClient({
   wallet,
   repository: new IndexedDbAssetSwapRepository(),
   discovery: { localCards: [{ card: betaSolverCard, network: "bitcoin" }] },
 });
-await client.ready;
+await client.ready.catch(startFailed);
 
 // ── Rendering ────────────────────────────────────────────────────────────────
 
@@ -77,6 +94,7 @@ const STEPS: Record<Job["kind"], string[]> = {
 
 function show(job: Job, step: number, message: string, pay?: { label: string; text: string; qr: string }) {
   $("status").hidden = false;
+  $("reset").hidden = true;
   for (const f of ["form-btc-ln", "form-ln-btc"]) $(f).hidden = true;
   $("steps").innerHTML = STEPS[job.kind]
     .map((s, i) => `<li class="${i < step ? "done" : i === step ? "current" : ""}">${s}</li>`)
@@ -265,21 +283,30 @@ function run(job: Job) {
   go.catch(fail);
 }
 
+// Set before a start's first await: JOB_STORE stays empty until the start has a quote
+let busy = false;
+const idle = () => !busy && !localStorage.getItem(JOB_STORE);
+
 function selectTab(kind: "btc-ln" | "ln-btc") {
   for (const k of ["btc-ln", "ln-btc"] as const) {
     $(`tab-${k}`).setAttribute("aria-selected", String(k === kind));
     $(`form-${k}`).hidden = k !== kind;
   }
 }
-$("tab-btc-ln").onclick = () => !localStorage.getItem(JOB_STORE) && selectTab("btc-ln");
-$("tab-ln-btc").onclick = () => !localStorage.getItem(JOB_STORE) && selectTab("ln-btc");
+$("tab-btc-ln").onclick = () => idle() && selectTab("btc-ln");
+$("tab-ln-btc").onclick = () => idle() && selectTab("ln-btc");
 
 function onSubmit(id: string, start: () => Promise<void>) {
   $<HTMLFormElement>(id).onsubmit = (e) => {
     e.preventDefault();
+    if (!idle()) return;
+    busy = true;
     const button = $<HTMLFormElement>(id).querySelector("button")!;
     button.disabled = true;
-    start().catch(fail).finally(() => (button.disabled = false));
+    start().catch(fail).finally(() => {
+      busy = false;
+      button.disabled = false;
+    });
   };
 }
 onSubmit("form-btc-ln", () => startBtcLn($<HTMLTextAreaElement>("invoice").value.trim()));
@@ -287,12 +314,10 @@ onSubmit("form-ln-btc", () =>
   startLnBtc($<HTMLInputElement>("address").value.trim(), BigInt($<HTMLInputElement>("amount").value)),
 );
 onSubmit("withdraw", async () => {
-  if (localStorage.getItem(JOB_STORE)) throw new Error("Wait for the current swap to finish.");
   const { available } = await wallet.getBalance();
   if (!available) throw new Error("The swap wallet is empty.");
   const job: Job = { kind: "withdraw", address: $<HTMLInputElement>("withdraw-address").value.trim(), give: String(available) };
-  save(job);
-  run(job);
+  await payOut(job, undefined, 0); // fundOnce saves the job once it has a quote
 });
 
 $("copy").onclick = () => navigator.clipboard.writeText($("pay-text").textContent ?? "");
@@ -302,6 +327,11 @@ $("reset").onclick = () => {
 };
 $("key").textContent = keyHex;
 $("key").onclick = () => $("key").classList.remove("blur");
+$("key").onkeydown = (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault(); // Space would scroll the page
+  $("key").click();
+};
 
 async function refreshBalance() {
   const b = await wallet.getBalance().catch(() => undefined);
@@ -312,15 +342,15 @@ setInterval(refreshBalance, 10_000);
 
 const saved = localStorage.getItem(JOB_STORE);
 if (saved) {
-  let job: Job | undefined;
+  let job: unknown;
   try {
-    job = JSON.parse(saved) as Job;
-  } catch {
-    localStorage.removeItem(JOB_STORE); // unreadable, so start fresh rather than lock the page
-  }
-  if (job) {
+    job = JSON.parse(saved);
+  } catch {}
+  if (isJob(job)) {
     if (job.kind !== "withdraw") selectTab(job.kind);
     run(job);
+  } else {
+    localStorage.removeItem(JOB_STORE); // unreadable or missing a field, so start fresh rather than lock the page
   }
 }
 document.querySelector("main")!.inert = false;
