@@ -1,7 +1,7 @@
 import {
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestExecutorProvider,
+  RestOperatorProvider,
   Wallet,
 } from "@arkade-os/sdk";
 import {
@@ -14,12 +14,14 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
-const DELEGATE_URL = "https://delegator.mutinynet.arkade.sh" as const;
+const EXECUTOR_URL = "https://executor.mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
-const IGNORE_ASSETS = [
-  "3dcc62d9d8437f8f80249eaf2c62b1af612aff49c1bd6a904628c95c7b4f9eaa0000",
-  "952ce3af7dd640a80984962156b63e7b3d3f2726c22f46e14f81daac2297170b0000",
-];
+/**
+ * The testnet demos share this public seed phrase, so its wallet holds
+ * assets that other people test with. The demo burns only the assets that
+ * the issue demo creates, which it finds by their tickers.
+ */
+const ISSUED_TICKERS = ["TA", "ctrl-TA"];
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -49,8 +51,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(OPERATOR_URL),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /**
    * Explicitly disable settlement
    * Recommended to leave undefined for production
@@ -71,22 +73,50 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Fetch asset balances */
-const assets = await wallet.getBalance().then((balance) => balance.assets);
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
 
-/** 5. Filter assets to burn */
-const toBurn = assets.filter(({ assetId }) => !IGNORE_ASSETS.includes(assetId));
-
-if (!toBurn.length) {
-  throw new Error("Could not find any assets to burn", {
-    cause: await wallet.getAddress(),
-  });
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
 }
 
-/** 6. Get asset manager */
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Get asset manager */
 const manager = wallet.assetManager;
 
-/** 7. Burn assets */
+/** 6. Fetch asset balances */
+const assets = await wallet.getBalance().then((balance) => balance.assets);
+
+/** 7. Keep only the assets the issue demo creates */
+const tickers = await Promise.all(
+  assets.map(({ assetId }) =>
+    manager
+      .getAssetDetails(assetId)
+      .then((details) => details.metadata?.ticker),
+  ),
+);
+const toBurn = assets.filter((_, index) =>
+  ISSUED_TICKERS.includes(tickers[index] ?? ""),
+);
+
+if (!toBurn.length) {
+  throw new Error(
+    "Could not find any assets to burn. Run the issue demo first.",
+    { cause: await wallet.getAddress() },
+  );
+}
+
+/** 8. Burn assets */
 const burnResults: Array<{
   assetId: string;
   amount: bigint;
@@ -111,10 +141,10 @@ for (const asset of toBurn) {
   }
 }
 
-/** 8. Print summary */
+/** 9. Print summary */
 console.log(burnResults.flat());
 
-/** 9. Graceful shutdown */
+/** 10. Graceful shutdown */
 console.log("Disposing wallet...");
 await wallet.dispose();
 

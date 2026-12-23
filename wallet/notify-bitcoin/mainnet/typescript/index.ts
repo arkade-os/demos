@@ -4,8 +4,8 @@ import {
   type ExtendedCoin,
   type ExtendedVirtualCoin,
   MnemonicIdentity,
-  RestArkProvider,
-  RestDelegateProvider,
+  RestOperatorProvider,
+  RestExecutorProvider,
   Wallet,
   isVirtualCoin,
 } from "@arkade-os/sdk";
@@ -18,7 +18,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
-const DELEGATE_URL = "https://delegate.arkade.money" as const;
+const EXECUTOR_URL = "https://executor.arkade.sh" as const;
 
 /** 1. Initialize SQLite database */
 const initDB = (dbPath: string) => {
@@ -46,8 +46,8 @@ const identity = MnemonicIdentity.fromMnemonic(SEED_PHRASE);
 /** 3. Create wallet */
 const wallet = await Wallet.create({
   identity,
-  arkProvider: new RestArkProvider(),
-  delegateProvider: new RestDelegateProvider(DELEGATE_URL),
+  operatorProvider: new RestOperatorProvider(),
+  executorProvider: new RestExecutorProvider(EXECUTOR_URL),
   /** Explicitly configure onchain provider with polling */
   onchainProvider: new EsploraProvider(undefined, {
     forcePolling: true,
@@ -72,7 +72,25 @@ const wallet = await Wallet.create({
   },
 });
 
-/** 4. Get initial output sets */
+/** 4. Register renewal with the executor
+ *
+ * Call it at every startup: it is idempotent. The wallet's address is then the
+ * delegated contract, whose outputs and assets the executor renews.
+ */
+const executor = await wallet.getExecutorManager();
+
+if (!executor) {
+  throw new Error("Could not initialize executor manager");
+}
+
+await executor.registerRenewal({
+  /** Seconds before a batch expires that the executor renews an output */
+  renewalWindow: 30 * 60,
+  /** The most one renewal may take from an output, in sats */
+  maxFee: 1_000,
+});
+
+/** 5. Get initial output sets */
 const outputs = (
   await Promise.all([
     wallet.getBoardingUtxos(),
@@ -83,7 +101,7 @@ const outputs = (
   ])
 ).flat();
 
-/** 5. Log basic details of outputs */
+/** 6. Log basic details of outputs */
 const formatOutputs = (
   outputs: Coin[] | ExtendedCoin[] | ExtendedVirtualCoin[],
 ) =>
@@ -116,7 +134,7 @@ const formatOutputs = (
 
 console.log("Initial output set:", formatOutputs(outputs));
 
-/** 6. Subscribe for incoming funds */
+/** 7. Subscribe for incoming funds */
 const stopNotifying = await wallet.notifyIncomingFunds(async (event) => {
   if (event.type === "utxo") {
     const { coins } = event;
@@ -138,7 +156,7 @@ console.log("Arkade deposit address:", await wallet.getAddress());
 console.log("Boarding address:", await wallet.getBoardingAddress());
 console.log("(press Enter to close)");
 
-/** 7. Graceful shutdown */
+/** 8. Graceful shutdown */
 if (process.stdin.isTTY) {
   process.stdin.resume();
   process.stdin.once("data", async () => {

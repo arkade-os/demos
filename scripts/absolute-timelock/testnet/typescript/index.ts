@@ -1,7 +1,7 @@
 import {
   CLTVMultisigTapscript,
   MnemonicIdentity,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
   networks,
 } from "@arkade-os/sdk";
@@ -26,17 +26,14 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 
-/**
- * 5. Construct tapscript with single CLTV timelock path
- * Note: Delegate path intentionally excluded, as there is currently no mechanism for preventing the user + delegate collaborating to bypass the timelock
- */
-const cltvTapscript = new VtxoScript([
+/** 5. Construct taptree with single CLTV timelock path */
+const cltvTapTree = new VtxoScript([
   CLTVMultisigTapscript.encode({
     pubkeys: [userPubkey, operatorPubkey],
     absoluteTimelock: ABSOLUTE_TIMELOCK,
@@ -49,9 +46,9 @@ console.log({
   operatorPubkey: hex.encode(operatorPubkey),
   absoluteTimelock: ABSOLUTE_TIMELOCK,
   canSpendAfter: new Date(Number(ABSOLUTE_TIMELOCK) * 1000),
-  tweakedPubKey: hex.encode(cltvTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(cltvTapscript.pkScript),
-  address: cltvTapscript
+  tweakedPubKey: hex.encode(cltvTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(cltvTapTree.pkScript),
+  address: cltvTapTree
     .address(networks.mutinynet.hrp, operatorPubkey)
     .encode(),
 });

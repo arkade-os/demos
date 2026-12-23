@@ -2,7 +2,7 @@ import {
   CLTVMultisigTapscript,
   MnemonicIdentity,
   MultisigTapscript,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -31,14 +31,14 @@ const sellerPubkey = await sellerIdentity.xOnlyPublicKey();
 const arbiterPubkey = await arbiterIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider();
+const operator = new RestOperatorProvider();
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 
-/** 5. Construct escrow tapscript with collaborative, dispute, and refund paths */
-const escrowTapscript = new VtxoScript([
+/** 5. Construct escrow taptree with collaborative, dispute, and refund paths */
+const escrowTapTree = new VtxoScript([
   // Path 1: Buyer and seller both agree
   MultisigTapscript.encode({
     pubkeys: [buyerPubkey, sellerPubkey, operatorPubkey],
@@ -55,12 +55,12 @@ const escrowTapscript = new VtxoScript([
   }).script,
 ]);
 
-/** 6. Log buyer public key, seller public key, operator public key, delegate public key, tweaked public key, script public key, and address */
+/** 6. Log buyer public key, seller public key, operator public key, tweaked public key, script public key, and address */
 console.log({
   buyerPubkey: hex.encode(buyerPubkey),
   sellerPubkey: hex.encode(sellerPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
-  tweakedPubKey: hex.encode(escrowTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(escrowTapscript.pkScript),
-  address: escrowTapscript.address(undefined, operatorPubkey).encode(),
+  tweakedPubKey: hex.encode(escrowTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(escrowTapTree.pkScript),
+  address: escrowTapTree.address(undefined, operatorPubkey).encode(),
 });
