@@ -3,7 +3,7 @@ import {
   MnemonicIdentity,
   MultisigTapscript,
   networks,
-  RestArkProvider,
+  RestOperatorProvider,
   VtxoScript,
   type RelativeTimelock,
 } from "@arkade-os/sdk";
@@ -28,7 +28,7 @@ const userPubkey = await userIdentity.xOnlyPublicKey();
 const backupPubkey = await backupIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -50,13 +50,12 @@ const recoveryTimelock = {
 } as const satisfies RelativeTimelock;
 
 /**
- * 6. Construct custom boarding tapscript
+ * 6. Construct custom boarding taptree
  *
  * The operator accepts any script in which every path without a CSV delay
- * includes the operator's key. This script has no delegate path, and the
- * operator doesn't require one.
+ * includes the operator's key.
  */
-const customBoardingTapscript = new VtxoScript([
+const customBoardingTapTree = new VtxoScript([
   // user + operator (boarding spends this path)
   MultisigTapscript.encode({
     pubkeys: [userPubkey, operatorPubkey],
@@ -80,7 +79,7 @@ console.log({
   operatorPubkey: hex.encode(operatorPubkey),
   exitTimelock,
   recoveryTimelock,
-  tweakedPubKey: hex.encode(customBoardingTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(customBoardingTapscript.pkScript),
-  address: customBoardingTapscript.onchainAddress(networks.mutinynet),
+  tweakedPubKey: hex.encode(customBoardingTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(customBoardingTapTree.pkScript),
+  address: customBoardingTapTree.onchainAddress(networks.mutinynet),
 });

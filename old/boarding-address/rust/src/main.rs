@@ -58,8 +58,8 @@ async fn main() -> anyhow::Result<()> {
         hex::encode(server_xonly.serialize())
     );
 
-    /* 7. Generate boarding tapscript */
-    println!("Generating boarding tapscript...");
+    /* 7. Generate boarding taptree */
+    println!("Generating boarding taptree...");
     let unspendable_key: PublicKey = UNSPENDABLE_KEY.parse()?;
     let (unspendable_xonly, _) = unspendable_key.inner.x_only_public_key();
 
@@ -77,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
         .finalize(&secp, unspendable_xonly)
         .map_err(|_| anyhow::anyhow!("failed to finalize taproot builder"))?;
 
-    /* 8. Encode boarding tapscript as bech32m address */
+    /* 8. Encode boarding taptree as bech32m address */
     let script_pubkey = tr_script_pubkey(&spend_info);
     let address = Address::from_script(&script_pubkey, Network::Bitcoin)?;
     println!("Generated Arkade boarding address: ['{}']", address);
