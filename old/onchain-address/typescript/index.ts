@@ -29,18 +29,18 @@ const accountNode = masterNode.derive("m/86'/0'/0'/0/0");
 const pubKey = accountNode.publicKey!.slice(1);
 console.log("Extracted public key:", [hex.encode(pubKey)]);
 
-/** 5. Generate standard tapscript */
-console.log("Generating standard tapscript...");
-const standardTapscript = p2tr(
+/** 5. Generate standard Taproot output */
+console.log("Generating standard Taproot output...");
+const taprootOutput = p2tr(
   pubKey, // internal public key (keypath spend)
   undefined, // taproot tree (empty)
   NETWORK, // bitcoin mainnet
 );
 
-/** 6. Encode standard tapscript as bech32m address */
+/** 6. Encode standard Taproot output as bech32m address */
 const coder = bech32m; // Encoder to use (bech32m, used by Taproot)
 const version = 1; // Witness version 1 (Taproot)
-const words = coder.toWords(standardTapscript.tweakedPubkey); // "Words" in this context means a 5-bit chunk
+const words = coder.toWords(taprootOutput.tweakedPubkey); // "Words" in this context means a 5-bit chunk
 const address = coder.encode(NETWORK.bech32, [version].concat(words));
 console.log("Encoded standard address at path m/86'/0'/0'/0/0:", [address]);
 

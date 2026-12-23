@@ -2,7 +2,7 @@ import {
   DefaultVtxo,
   MnemonicIdentity,
   type RelativeTimelock,
-  RestArkProvider,
+  RestOperatorProvider,
   networks,
 } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -20,7 +20,7 @@ const userIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, {
 const userPubkey = await userIdentity.xOnlyPublicKey();
 
 /** 3. Connect to operator */
-const operator = new RestArkProvider(OPERATOR_URL);
+const operator = new RestOperatorProvider(OPERATOR_URL);
 const operatorInfo = await operator.getInfo();
 
 /** 4. Extract operator x-only public key */
@@ -32,23 +32,23 @@ const exitTimelock = {
   type: "seconds",
 } as const satisfies RelativeTimelock;
 
-/** 6. Construct payment tapscript */
+/** 6. Construct payment taptree */
 const PAYMENT_SCRIPT_OPTIONS = {
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
   csvTimelock: exitTimelock,
 } as const satisfies DefaultVtxo.Options;
 
-const paymentTapscript = new DefaultVtxo.Script(PAYMENT_SCRIPT_OPTIONS);
+const paymentTapTree = new DefaultVtxo.Script(PAYMENT_SCRIPT_OPTIONS);
 
 /** 7. Log user public key, operator public key, exit timelock, tweaked public key, script public key, and address */
 console.log({
   userPubkey: hex.encode(userPubkey),
   operatorPubkey: hex.encode(operatorPubkey),
   exitTimelock,
-  tweakedPubKey: hex.encode(paymentTapscript.tweakedPublicKey),
-  scriptPubKey: hex.encode(paymentTapscript.pkScript),
-  address: paymentTapscript
+  tweakedPubKey: hex.encode(paymentTapTree.tweakedPublicKey),
+  scriptPubKey: hex.encode(paymentTapTree.pkScript),
+  address: paymentTapTree
     .address(networks.mutinynet.hrp, operatorPubkey)
     .encode(),
 });

@@ -47,9 +47,9 @@ const operatorInfo = await operator.getInfo();
 const operatorPubkey = hex.decode(operatorInfo.signerPubkey).slice(1);
 console.log("Extracted operator public key:", [hex.encode(operatorPubkey)]);
 
-/** 7. Generate boarding tapscript */
-console.log("Generating boarding tapscript...");
-const boardingTapscript = new VtxoScript([
+/** 7. Generate boarding taptree */
+console.log("Generating boarding taptree...");
+const boardingTapTree = new VtxoScript([
   // forfeit (collaborative spend with operator)
   MultisigTapscript.encode({
     pubkeys: [userPubkey, operatorPubkey],
@@ -64,10 +64,10 @@ const boardingTapscript = new VtxoScript([
   }).script,
 ]);
 
-/** 8. Encode boarding tapscript as bech32m address */
+/** 8. Encode boarding taptree as bech32m address */
 const coder = bech32m; // Encoder to use (bech32m, used by Taproot)
 const version = 1; // Witness version 1 (Taproot)
-const words = coder.toWords(boardingTapscript.tweakedPublicKey); // "Words" in this context means a 5-bit chunks
+const words = coder.toWords(boardingTapTree.tweakedPublicKey); // "Words" in this context means a 5-bit chunks
 const address = bech32m.encode(NETWORK.bech32, [version].concat(words));
 console.log("Generated Arkade boarding address:", [address]);
 

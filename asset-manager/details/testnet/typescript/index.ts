@@ -2,7 +2,7 @@ import {
   InMemoryContractRepository,
   InMemoryWalletRepository,
   ReadonlyWallet,
-  RestArkProvider,
+  RestOperatorProvider,
   SingleKey,
 } from "@arkade-os/sdk";
 import { hex, utf8 } from "@scure/base";
@@ -14,7 +14,7 @@ const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
 /** 1. Create read-only wallet with dummy identity */
 const wallet = await ReadonlyWallet.create({
   identity: await SingleKey.fromRandomBytes().toReadonly(),
-  arkProvider: new RestArkProvider(OPERATOR_URL),
+  operatorProvider: new RestOperatorProvider(OPERATOR_URL),
   /**
    * Explicitly use in-memory storage
    * Defaults to IndexedDB if undefined

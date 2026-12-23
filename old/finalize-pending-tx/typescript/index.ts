@@ -51,7 +51,7 @@ const delegatePubkey = await ReadonlySingleKey.fromPublicKey(
 ).xOnlyPublicKey();
 console.log("Delegate public key:", [hex.encode(delegatePubkey)]);
 
-console.log("Generating user tapscript...");
+console.log("Generating user taptree...");
 const userScript = new DelegateVtxo.Script({
   pubKey: userPubkey,
   serverPubKey: operatorPubkey,
