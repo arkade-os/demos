@@ -3,6 +3,11 @@
     - [x] typescript
   - [x] testnet
     - [x] typescript
+- [x] delegated payment taptree (via an executor)
+  - [x] mainnet
+    - [x] typescript
+  - [x] testnet
+    - [x] typescript
 - [ ] custom boarding taptree (raw tapscripts: user + operator, user exit, backup key recovery)
   - [ ] mainnet
     - [ ] typescript
