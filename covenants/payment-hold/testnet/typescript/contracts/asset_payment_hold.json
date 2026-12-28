@@ -1,0 +1,368 @@
+{
+  "formatVersion": 1,
+  "contractName": "AssetPaymentHold",
+  "constructorInputs": [
+    {
+      "name": "orderId",
+      "type": "bytes32"
+    },
+    {
+      "name": "holdAsset",
+      "type": "AssetId"
+    },
+    {
+      "name": "merchantPubkey",
+      "type": "pubkey"
+    },
+    {
+      "name": "customerPubkey",
+      "type": "pubkey"
+    },
+    {
+      "name": "merchantProgram",
+      "type": "bytes32"
+    },
+    {
+      "name": "customerProgram",
+      "type": "bytes32"
+    },
+    {
+      "name": "releaseTime",
+      "type": "int"
+    }
+  ],
+  "functions": [
+    {
+      "name": "capture",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "captureAmount",
+            "type": "int"
+          }
+        ],
+        "asm": [
+          "OP_INSPECTNUMINPUTS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_INSPECTNUMASSETGROUPS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_DUP",
+          "OP_0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTVALUE",
+          "330",
+          "OP_2DUP",
+          "OP_NUMEQUALVERIFY",
+          "OP_ROT",
+          "<merchantProgram>",
+          "OP_EQUALVERIFY",
+          "<orderId>",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "OP_EQUAL",
+          "OP_NOT",
+          "OP_VERIFY",
+          "<holdAsset.txid>",
+          "<holdAsset.gidx>",
+          "OP_0",
+          "OP_3DUP",
+          "OP_DROP",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_0",
+          "OP_2OVER",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_6",
+          "OP_PICK",
+          "OP_NUMEQUALVERIFY",
+          "OP_5",
+          "OP_PICK",
+          "OP_OVER",
+          "OP_LESSTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_5",
+          "OP_ROLL",
+          "OP_SUB",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_5",
+          "OP_ROLL",
+          "OP_SUB",
+          "OP_OVER",
+          "OP_0",
+          "OP_GREATERTHAN",
+          "<customerProgram>",
+          "OP_SWAP",
+          "OP_IF",
+          "OP_1",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_EQUALVERIFY",
+          "OP_1",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_OVER",
+          "OP_NUMEQUALVERIFY",
+          "OP_4",
+          "OP_ROLL",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_1",
+          "OP_2SWAP",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_ELSE",
+          "OP_OVER",
+          "OP_6",
+          "OP_ROLL",
+          "OP_GREATERTHANOREQUAL",
+          "OP_IF",
+          "OP_1",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_EQUALVERIFY",
+          "OP_1",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_NUMEQUALVERIFY",
+          "OP_2DROP",
+          "OP_DROP",
+          "OP_ELSE",
+          "OP_OVER",
+          "OP_0",
+          "OP_GREATERTHAN",
+          "OP_IF",
+          "OP_1",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1NEGATE",
+          "OP_NUMEQUALVERIFY",
+          "OP_ROT",
+          "OP_1",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_NUMEQUALVERIFY",
+          "0x6a20",
+          "OP_ROT",
+          "OP_CAT",
+          "OP_SHA256",
+          "OP_EQUALVERIFY",
+          "OP_2DROP",
+          "OP_DROP",
+          "OP_ELSE",
+          "OP_2DROP",
+          "OP_2DROP",
+          "OP_DROP",
+          "OP_ENDIF",
+          "OP_ENDIF",
+          "OP_ENDIF",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "capture",
+          "witness": [
+            {
+              "name": "merchantSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<merchantPubkey>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:capture>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "voidHold",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "OP_INSPECTNUMINPUTS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_INSPECTNUMASSETGROUPS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_NUMEQUALVERIFY",
+          "<customerProgram>",
+          "OP_EQUALVERIFY",
+          "<orderId>",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "OP_EQUAL",
+          "OP_NOT",
+          "OP_VERIFY",
+          "<holdAsset.txid>",
+          "<holdAsset.gidx>",
+          "OP_0",
+          "OP_3DUP",
+          "OP_DROP",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_0",
+          "OP_2SWAP",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_NUMEQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "voidHold",
+          "witness": [
+            {
+              "name": "merchantSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<merchantPubkey>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:voidHold>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reclaim",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "OP_INSPECTNUMINPUTS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_INSPECTNUMASSETGROUPS",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_NUMEQUALVERIFY",
+          "<customerProgram>",
+          "OP_EQUALVERIFY",
+          "<releaseTime>",
+          "OP_CHECKTIME",
+          "OP_VERIFY",
+          "<orderId>",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "OP_EQUAL",
+          "OP_NOT",
+          "OP_VERIFY",
+          "<holdAsset.txid>",
+          "<holdAsset.gidx>",
+          "OP_0",
+          "OP_3DUP",
+          "OP_DROP",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_0",
+          "OP_2SWAP",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_NUMEQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "reclaim",
+          "witness": [
+            {
+              "name": "customerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<customerPubkey>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:reclaim>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unilateral",
+      "leaves": [
+        {
+          "name": "unilateral",
+          "witness": [
+            {
+              "name": "customerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<customerPubkey>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:77a95070b8605267f2ac80847f8dafbad7e2eee7c58e1fe0489ce4c96566a020",
+  "source": {
+    "entry": "asset_payment_hold.ark",
+    "files": {
+      "asset_payment_hold.ark": "pragma arkade ^0.3.0;\n\n// AssetPaymentHold: Authorize-and-capture payment hold for Arkade Assets.\n//\n// Funded with the authorized asset units plus carrier satoshis (660 sats = 2 * DUST so partial\n// captures split cleanly into merchant + customer asset outputs with zero external sat inputs).\n//\n// Spend paths:\n// - capture(captureAmount): Merchant captures 1..heldAssets of `holdAsset` on output 0 (carrying\n//   330 sats); any uncaptured asset units and remaining carrier sats return to `customerProgram`\n//   on output 1 in the same transaction.\n// - voidHold(): Merchant voids the hold early, returning all held assets and carrier sats to\n//   `customerProgram`.\n// - reclaim(): After `releaseTime` (Unix seconds), customer reclaims all held assets and carrier\n//   sats to `customerProgram`.\n// - unilateral(): Operator-independent L1 CSV exit keyed solely to `customerPubkey`.\ncontract AssetPaymentHold(\n  bytes32 orderId,\n  AssetId holdAsset,\n  pubkey merchantPubkey,\n  pubkey customerPubkey,\n  bytes32 merchantProgram,\n  bytes32 customerProgram,\n  int releaseTime\n) {\n  const int DUST = 330;\n\n  function capture(int captureAmount) {\n    require(\n      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,\n      \"empty order id\"\n    );\n    require(tx.numInputs == 1, \"single-input spend required\");\n    require(tx.assetGroups.length == 1, \"only the held asset group may be routed\");\n\n    int heldAssets = tx.inputs[0].assets.lookup(holdAsset);\n    require(captureAmount > 0, \"capture must be positive\");\n    require(captureAmount <= heldAssets, \"capture exceeds held asset amount\");\n\n    require(\n      tx.outputs[0].script == { program: merchantProgram, version: 1 },\n      \"output 0 must pay merchant\"\n    );\n    require(\n      tx.outputs[0].assets.lookup(holdAsset) == captureAmount,\n      \"output 0 must equal captured asset amount\"\n    );\n    int out0Sats = tx.outputs[0].value;\n    require(out0Sats == DUST, \"output 0 must carry exact dust sats\");\n\n    int remainderAssets = heldAssets - captureAmount;\n    int heldSats = tx.input.current.value;\n    int remainderSats = heldSats - out0Sats;\n\n    if (remainderAssets > 0) {\n      require(\n        tx.outputs[1].script == { program: customerProgram, version: 1 },\n        \"output 1 must return remainder to customer\"\n      );\n      require(\n        tx.outputs[1].assets.lookup(holdAsset) == remainderAssets,\n        \"output 1 must return remaining asset amount\"\n      );\n      require(remainderSats >= DUST, \"insufficient carrier sats for asset remainder\");\n      require(tx.outputs[1].value == remainderSats, \"output 1 must return remaining carrier sats\");\n    } else if (remainderSats >= DUST) {\n      require(\n        tx.outputs[1].script == { program: customerProgram, version: 1 },\n        \"output 1 must return unused carrier sats to customer\"\n      );\n      require(tx.outputs[1].value == remainderSats, \"output 1 must return unused carrier sats\");\n    } else if (remainderSats > 0) {\n      bytes32 customerSubdustHash = sha256(0x6a20 + customerProgram);\n      require(\n        tx.outputs[1].script == { program: customerSubdustHash, version: -1 },\n        \"output 1 must return subdust carrier sats to customer\"\n      );\n      require(tx.outputs[1].value == remainderSats, \"output 1 must return subdust carrier sats\");\n    }\n  }\n\n  function capture(signature merchantSig, signature operatorSig) tapscript {\n    require(checkMultisig([merchantPubkey, tweak(operator, capture)], [merchantSig, operatorSig]));\n  }\n\n  private function returnFullAssetHoldToCustomer() {\n    require(\n      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,\n      \"empty order id\"\n    );\n    require(tx.numInputs == 1, \"single-input spend required\");\n    require(tx.assetGroups.length == 1, \"only the held asset group may be routed\");\n\n    int heldAssets = tx.inputs[0].assets.lookup(holdAsset);\n    require(\n      tx.outputs[0].script == { program: customerProgram, version: 1 },\n      \"output 0 must pay customer\"\n    );\n    require(\n      tx.outputs[0].assets.lookup(holdAsset) == heldAssets,\n      \"output 0 must return full held asset amount\"\n    );\n    require(\n      tx.outputs[0].value == tx.input.current.value,\n      \"output 0 must return all carrier sats\"\n    );\n  }\n\n  function voidHold() {\n    returnFullAssetHoldToCustomer();\n  }\n\n  function voidHold(signature merchantSig, signature operatorSig) tapscript {\n    require(checkMultisig([merchantPubkey, tweak(operator, voidHold)], [merchantSig, operatorSig]));\n  }\n\n  function reclaim() {\n    require(checkTime(releaseTime), \"hold has not expired\");\n    returnFullAssetHoldToCustomer();\n  }\n\n  function reclaim(signature customerSig, signature operatorSig) tapscript {\n    require(checkMultisig([customerPubkey, tweak(operator, reclaim)], [customerSig, operatorSig]));\n  }\n\n  function unilateral(signature customerSig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(customerSig, customerPubkey));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.3.1",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-28T21:52:39.322+00:00",
+  "fingerprint": "sha256:6694f152aa59ad7d9bf19fadcc76a055712c832d9a98e253ad0b4a5faa66de79"
+}

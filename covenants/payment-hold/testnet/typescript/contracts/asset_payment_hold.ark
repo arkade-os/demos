@@ -1,0 +1,130 @@
+pragma arkade ^0.3.0;
+
+// AssetPaymentHold: Authorize-and-capture payment hold for Arkade Assets.
+//
+// Funded with the authorized asset units plus carrier satoshis (660 sats = 2 * DUST so partial
+// captures split cleanly into merchant + customer asset outputs with zero external sat inputs).
+//
+// Spend paths:
+// - capture(captureAmount): Merchant captures 1..heldAssets of `holdAsset` on output 0 (carrying
+//   330 sats); any uncaptured asset units and remaining carrier sats return to `customerProgram`
+//   on output 1 in the same transaction.
+// - voidHold(): Merchant voids the hold early, returning all held assets and carrier sats to
+//   `customerProgram`.
+// - reclaim(): After `releaseTime` (Unix seconds), customer reclaims all held assets and carrier
+//   sats to `customerProgram`.
+// - unilateral(): Operator-independent L1 CSV exit keyed solely to `customerPubkey`.
+contract AssetPaymentHold(
+  bytes32 orderId,
+  AssetId holdAsset,
+  pubkey merchantPubkey,
+  pubkey customerPubkey,
+  bytes32 merchantProgram,
+  bytes32 customerProgram,
+  int releaseTime
+) {
+  const int DUST = 330;
+
+  function capture(int captureAmount) {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.assetGroups.length == 1, "only the held asset group may be routed");
+
+    int heldAssets = tx.inputs[0].assets.lookup(holdAsset);
+    require(captureAmount > 0, "capture must be positive");
+    require(captureAmount <= heldAssets, "capture exceeds held asset amount");
+
+    require(
+      tx.outputs[0].script == { program: merchantProgram, version: 1 },
+      "output 0 must pay merchant"
+    );
+    require(
+      tx.outputs[0].assets.lookup(holdAsset) == captureAmount,
+      "output 0 must equal captured asset amount"
+    );
+    int out0Sats = tx.outputs[0].value;
+    require(out0Sats == DUST, "output 0 must carry exact dust sats");
+
+    int remainderAssets = heldAssets - captureAmount;
+    int heldSats = tx.input.current.value;
+    int remainderSats = heldSats - out0Sats;
+
+    if (remainderAssets > 0) {
+      require(
+        tx.outputs[1].script == { program: customerProgram, version: 1 },
+        "output 1 must return remainder to customer"
+      );
+      require(
+        tx.outputs[1].assets.lookup(holdAsset) == remainderAssets,
+        "output 1 must return remaining asset amount"
+      );
+      require(remainderSats >= DUST, "insufficient carrier sats for asset remainder");
+      require(tx.outputs[1].value == remainderSats, "output 1 must return remaining carrier sats");
+    } else if (remainderSats >= DUST) {
+      require(
+        tx.outputs[1].script == { program: customerProgram, version: 1 },
+        "output 1 must return unused carrier sats to customer"
+      );
+      require(tx.outputs[1].value == remainderSats, "output 1 must return unused carrier sats");
+    } else if (remainderSats > 0) {
+      bytes32 customerSubdustHash = sha256(0x6a20 + customerProgram);
+      require(
+        tx.outputs[1].script == { program: customerSubdustHash, version: -1 },
+        "output 1 must return subdust carrier sats to customer"
+      );
+      require(tx.outputs[1].value == remainderSats, "output 1 must return subdust carrier sats");
+    }
+  }
+
+  function capture(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, capture)], [merchantSig, operatorSig]));
+  }
+
+  private function returnFullAssetHoldToCustomer() {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.assetGroups.length == 1, "only the held asset group may be routed");
+
+    int heldAssets = tx.inputs[0].assets.lookup(holdAsset);
+    require(
+      tx.outputs[0].script == { program: customerProgram, version: 1 },
+      "output 0 must pay customer"
+    );
+    require(
+      tx.outputs[0].assets.lookup(holdAsset) == heldAssets,
+      "output 0 must return full held asset amount"
+    );
+    require(
+      tx.outputs[0].value == tx.input.current.value,
+      "output 0 must return all carrier sats"
+    );
+  }
+
+  function voidHold() {
+    returnFullAssetHoldToCustomer();
+  }
+
+  function voidHold(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, voidHold)], [merchantSig, operatorSig]));
+  }
+
+  function reclaim() {
+    require(checkTime(releaseTime), "hold has not expired");
+    returnFullAssetHoldToCustomer();
+  }
+
+  function reclaim(signature customerSig, signature operatorSig) tapscript {
+    require(checkMultisig([customerPubkey, tweak(operator, reclaim)], [customerSig, operatorSig]));
+  }
+
+  function unilateral(signature customerSig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(customerSig, customerPubkey));
+  }
+}

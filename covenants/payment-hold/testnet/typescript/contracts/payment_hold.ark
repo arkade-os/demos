@@ -1,0 +1,96 @@
+pragma arkade ^0.3.0;
+
+// PaymentHold: Authorize-and-capture payment hold for Bitcoin (satoshis).
+//
+// Spend paths:
+// - capture(captureAmount): Merchant captures up to the held amount; output 0 pays the exact
+//   captured amount to `merchantProgram`, and any unused remainder returns to `customerProgram`
+//   (as P2TR when >= 330 sats, or Arkade subdust OP_RETURN when 1..329 sats) in the same tx.
+// - voidHold(): Merchant voids the hold early, returning 100% of held sats to `customerProgram`.
+// - reclaim(): After `releaseTime` (Unix seconds), customer reclaims 100% of held sats.
+// - unilateral(): Operator-independent L1 CSV exit keyed solely to `customerPubkey` so an
+//   unsettled hold can be recovered by the customer if the operator vanishes, while the merchant
+//   alone cannot sweep uncaptured customer funds on L1.
+contract PaymentHold(
+  bytes32 orderId,
+  pubkey merchantPubkey,
+  pubkey customerPubkey,
+  bytes32 merchantProgram,
+  bytes32 customerProgram,
+  int releaseTime
+) {
+  const int DUST = 330;
+
+  function capture(int captureAmount) {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+
+    int held = tx.input.current.value;
+    require(captureAmount >= DUST, "capture below dust");
+    require(captureAmount <= held, "capture exceeds held amount");
+
+    require(
+      tx.outputs[0].script == { program: merchantProgram, version: 1 },
+      "output 0 must pay merchant"
+    );
+    require(tx.outputs[0].value == captureAmount, "output 0 must equal captureAmount");
+
+    int remainder = held - captureAmount;
+    if (remainder >= DUST) {
+      require(
+        tx.outputs[1].script == { program: customerProgram, version: 1 },
+        "output 1 must return remainder to customer"
+      );
+      require(tx.outputs[1].value == remainder, "output 1 must equal remainder");
+    } else if (remainder > 0) {
+      bytes32 customerSubdustHash = sha256(0x6a20 + customerProgram);
+      require(
+        tx.outputs[1].script == { program: customerSubdustHash, version: -1 },
+        "output 1 must return subdust remainder to customer"
+      );
+      require(tx.outputs[1].value == remainder, "output 1 must equal subdust remainder");
+    }
+  }
+
+  function capture(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, capture)], [merchantSig, operatorSig]));
+  }
+
+  private function returnFullHoldToCustomer() {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+    require(
+      tx.outputs[0].script == { program: customerProgram, version: 1 },
+      "output 0 must pay customer"
+    );
+    require(tx.outputs[0].value == tx.input.current.value, "output 0 must return full hold");
+  }
+
+  function voidHold() {
+    returnFullHoldToCustomer();
+  }
+
+  function voidHold(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, voidHold)], [merchantSig, operatorSig]));
+  }
+
+  function reclaim() {
+    require(checkTime(releaseTime), "hold has not expired");
+    returnFullHoldToCustomer();
+  }
+
+  function reclaim(signature customerSig, signature operatorSig) tapscript {
+    require(checkMultisig([customerPubkey, tweak(operator, reclaim)], [customerSig, operatorSig]));
+  }
+
+  function unilateral(signature customerSig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(customerSig, customerPubkey));
+  }
+}

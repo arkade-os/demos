@@ -1,0 +1,751 @@
+{
+  "artifactFingerprint": "sha256:6694f152aa59ad7d9bf19fadcc76a055712c832d9a98e253ad0b4a5faa66de79",
+  "formatVersion": 1,
+  "functions": {
+    "capture": {
+      "sourceMap": [
+        {
+          "asm": [
+            0,
+            3
+          ],
+          "end": [
+            33,
+            63
+          ],
+          "message": "single-input spend required",
+          "start": [
+            33,
+            5
+          ]
+        },
+        {
+          "asm": [
+            3,
+            6
+          ],
+          "end": [
+            34,
+            84
+          ],
+          "message": "only the held asset group may be routed",
+          "start": [
+            34,
+            5
+          ]
+        },
+        {
+          "asm": [
+            6,
+            10
+          ],
+          "end": [
+            37,
+            60
+          ],
+          "message": "capture must be positive",
+          "start": [
+            37,
+            5
+          ]
+        },
+        {
+          "asm": [
+            10,
+            14
+          ],
+          "end": [
+            43,
+            7
+          ],
+          "message": "output 0 must pay merchant",
+          "start": [
+            40,
+            5
+          ]
+        },
+        {
+          "asm": [
+            14,
+            16
+          ],
+          "end": [
+            48,
+            40
+          ],
+          "start": [
+            48,
+            5
+          ]
+        },
+        {
+          "asm": [
+            16,
+            19
+          ],
+          "end": [
+            49,
+            70
+          ],
+          "message": "output 0 must carry exact dust sats",
+          "start": [
+            49,
+            5
+          ]
+        },
+        {
+          "asm": [
+            19,
+            22
+          ],
+          "end": [
+            43,
+            7
+          ],
+          "message": "output 0 must pay merchant",
+          "start": [
+            40,
+            5
+          ]
+        },
+        {
+          "asm": [
+            22,
+            27
+          ],
+          "end": [
+            32,
+            7
+          ],
+          "message": "empty order id",
+          "start": [
+            29,
+            5
+          ]
+        },
+        {
+          "asm": [
+            27,
+            34
+          ],
+          "end": [
+            36,
+            60
+          ],
+          "start": [
+            36,
+            5
+          ]
+        },
+        {
+          "asm": [
+            34,
+            41
+          ],
+          "end": [
+            47,
+            7
+          ],
+          "message": "output 0 must equal captured asset amount",
+          "start": [
+            44,
+            5
+          ]
+        },
+        {
+          "asm": [
+            41,
+            46
+          ],
+          "end": [
+            38,
+            79
+          ],
+          "message": "capture exceeds held asset amount",
+          "start": [
+            38,
+            5
+          ]
+        },
+        {
+          "asm": [
+            46,
+            49
+          ],
+          "end": [
+            51,
+            54
+          ],
+          "start": [
+            51,
+            5
+          ]
+        },
+        {
+          "asm": [
+            49,
+            51
+          ],
+          "end": [
+            52,
+            43
+          ],
+          "start": [
+            52,
+            5
+          ]
+        },
+        {
+          "asm": [
+            51,
+            54
+          ],
+          "end": [
+            53,
+            45
+          ],
+          "start": [
+            53,
+            5
+          ]
+        },
+        {
+          "asm": [
+            54,
+            60
+          ],
+          "end": [
+            55,
+            28
+          ],
+          "start": [
+            55,
+            9
+          ]
+        },
+        {
+          "asm": [
+            60,
+            65
+          ],
+          "end": [
+            59,
+            9
+          ],
+          "message": "output 1 must return remainder to customer",
+          "start": [
+            56,
+            7
+          ]
+        },
+        {
+          "asm": [
+            65,
+            69
+          ],
+          "end": [
+            65,
+            100
+          ],
+          "message": "output 1 must return remaining carrier sats",
+          "start": [
+            65,
+            7
+          ]
+        },
+        {
+          "asm": [
+            69,
+            73
+          ],
+          "end": [
+            64,
+            87
+          ],
+          "message": "insufficient carrier sats for asset remainder",
+          "start": [
+            64,
+            7
+          ]
+        },
+        {
+          "asm": [
+            73,
+            78
+          ],
+          "end": [
+            63,
+            9
+          ],
+          "message": "output 1 must return remaining asset amount",
+          "start": [
+            60,
+            7
+          ]
+        },
+        {
+          "asm": [
+            78,
+            79
+          ],
+          "end": [
+            55,
+            28
+          ],
+          "start": [
+            55,
+            9
+          ]
+        },
+        {
+          "asm": [
+            79,
+            84
+          ],
+          "end": [
+            66,
+            37
+          ],
+          "start": [
+            66,
+            16
+          ]
+        },
+        {
+          "asm": [
+            84,
+            89
+          ],
+          "end": [
+            70,
+            9
+          ],
+          "message": "output 1 must return unused carrier sats to customer",
+          "start": [
+            67,
+            7
+          ]
+        },
+        {
+          "asm": [
+            89,
+            94
+          ],
+          "end": [
+            71,
+            97
+          ],
+          "message": "output 1 must return unused carrier sats",
+          "start": [
+            71,
+            7
+          ]
+        },
+        {
+          "asm": [
+            94,
+            95
+          ],
+          "end": [
+            66,
+            37
+          ],
+          "start": [
+            66,
+            16
+          ]
+        },
+        {
+          "asm": [
+            95,
+            99
+          ],
+          "end": [
+            72,
+            33
+          ],
+          "start": [
+            72,
+            16
+          ]
+        },
+        {
+          "asm": [
+            99,
+            103
+          ],
+          "end": [
+            77,
+            9
+          ],
+          "message": "output 1 must return subdust carrier sats to customer",
+          "start": [
+            74,
+            7
+          ]
+        },
+        {
+          "asm": [
+            103,
+            107
+          ],
+          "end": [
+            78,
+            98
+          ],
+          "message": "output 1 must return subdust carrier sats",
+          "start": [
+            78,
+            7
+          ]
+        },
+        {
+          "asm": [
+            107,
+            111
+          ],
+          "end": [
+            73,
+            70
+          ],
+          "start": [
+            73,
+            7
+          ]
+        },
+        {
+          "asm": [
+            111,
+            114
+          ],
+          "end": [
+            77,
+            9
+          ],
+          "message": "output 1 must return subdust carrier sats to customer",
+          "start": [
+            74,
+            7
+          ]
+        },
+        {
+          "asm": [
+            114,
+            115
+          ],
+          "end": [
+            72,
+            33
+          ],
+          "start": [
+            72,
+            16
+          ]
+        },
+        {
+          "asm": [
+            118,
+            119
+          ],
+          "end": [
+            72,
+            33
+          ],
+          "start": [
+            72,
+            16
+          ]
+        },
+        {
+          "asm": [
+            119,
+            120
+          ],
+          "end": [
+            66,
+            37
+          ],
+          "start": [
+            66,
+            16
+          ]
+        },
+        {
+          "asm": [
+            120,
+            121
+          ],
+          "end": [
+            55,
+            28
+          ],
+          "start": [
+            55,
+            9
+          ]
+        }
+      ]
+    },
+    "reclaim": {
+      "sourceMap": [
+        {
+          "asm": [
+            0,
+            3
+          ],
+          "end": [
+            91,
+            63
+          ],
+          "message": "single-input spend required",
+          "start": [
+            91,
+            5
+          ]
+        },
+        {
+          "asm": [
+            3,
+            6
+          ],
+          "end": [
+            92,
+            84
+          ],
+          "message": "only the held asset group may be routed",
+          "start": [
+            92,
+            5
+          ]
+        },
+        {
+          "asm": [
+            6,
+            10
+          ],
+          "end": [
+            98,
+            7
+          ],
+          "message": "output 0 must pay customer",
+          "start": [
+            95,
+            5
+          ]
+        },
+        {
+          "asm": [
+            10,
+            15
+          ],
+          "end": [
+            106,
+            7
+          ],
+          "message": "output 0 must return all carrier sats",
+          "start": [
+            103,
+            5
+          ]
+        },
+        {
+          "asm": [
+            15,
+            17
+          ],
+          "end": [
+            98,
+            7
+          ],
+          "message": "output 0 must pay customer",
+          "start": [
+            95,
+            5
+          ]
+        },
+        {
+          "asm": [
+            17,
+            20
+          ],
+          "end": [
+            118,
+            61
+          ],
+          "message": "hold has not expired",
+          "start": [
+            118,
+            5
+          ]
+        },
+        {
+          "asm": [
+            20,
+            25
+          ],
+          "end": [
+            90,
+            7
+          ],
+          "message": "empty order id",
+          "start": [
+            87,
+            5
+          ]
+        },
+        {
+          "asm": [
+            25,
+            32
+          ],
+          "end": [
+            94,
+            60
+          ],
+          "start": [
+            94,
+            5
+          ]
+        },
+        {
+          "asm": [
+            32,
+            37
+          ],
+          "end": [
+            102,
+            7
+          ],
+          "message": "output 0 must return full held asset amount",
+          "start": [
+            99,
+            5
+          ]
+        }
+      ]
+    },
+    "voidHold": {
+      "sourceMap": [
+        {
+          "asm": [
+            0,
+            3
+          ],
+          "end": [
+            91,
+            63
+          ],
+          "message": "single-input spend required",
+          "start": [
+            91,
+            5
+          ]
+        },
+        {
+          "asm": [
+            3,
+            6
+          ],
+          "end": [
+            92,
+            84
+          ],
+          "message": "only the held asset group may be routed",
+          "start": [
+            92,
+            5
+          ]
+        },
+        {
+          "asm": [
+            6,
+            10
+          ],
+          "end": [
+            98,
+            7
+          ],
+          "message": "output 0 must pay customer",
+          "start": [
+            95,
+            5
+          ]
+        },
+        {
+          "asm": [
+            10,
+            15
+          ],
+          "end": [
+            106,
+            7
+          ],
+          "message": "output 0 must return all carrier sats",
+          "start": [
+            103,
+            5
+          ]
+        },
+        {
+          "asm": [
+            15,
+            17
+          ],
+          "end": [
+            98,
+            7
+          ],
+          "message": "output 0 must pay customer",
+          "start": [
+            95,
+            5
+          ]
+        },
+        {
+          "asm": [
+            17,
+            22
+          ],
+          "end": [
+            90,
+            7
+          ],
+          "message": "empty order id",
+          "start": [
+            87,
+            5
+          ]
+        },
+        {
+          "asm": [
+            22,
+            29
+          ],
+          "end": [
+            94,
+            60
+          ],
+          "start": [
+            94,
+            5
+          ]
+        },
+        {
+          "asm": [
+            29,
+            34
+          ],
+          "end": [
+            102,
+            7
+          ],
+          "message": "output 0 must return full held asset amount",
+          "start": [
+            99,
+            5
+          ]
+        }
+      ]
+    }
+  }
+}

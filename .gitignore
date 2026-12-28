@@ -1,4 +1,5 @@
 **/typescript/node_modules/*
+**/typescript/dist/*
 **/golang/golang-*-demo
 **/rust/target/*
 **/rust/Cargo.lock
