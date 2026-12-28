@@ -13,6 +13,7 @@ import {
   type Wallet,
 } from "@arkade-os/sdk";
 import {
+  ASSET_HOLD_CARRIER_SATS,
   bytesToHex,
   DUST_SATS,
   equalBytes,
@@ -63,27 +64,57 @@ export async function authorizeHold(
   return { txid, address, contract };
 }
 
+export interface FindHoldCoinOptions {
+  maxAttempts?: number;
+  delayMs?: number;
+  /**
+   * When true (used by `voidHold` and `reclaimHold`), prefers an output meeting `terms.carrierSats`
+   * first, then falls back to `>= DUST_SATS` so an underfunded asset coin can still be refunded.
+   * Defaults to false so `captureHold` never picks an underfunded coin that lacks carrier sats
+   * for a partial capture's customer remainder output.
+   */
+  allowMinimalCarrierFallback?: boolean;
+}
+
 /** Resolve the spendable hold VTXO sitting at `contract`, retrying briefly if indexer is catching up. */
 export async function findSpendableHoldCoin(
   contract: HoldContract,
   terms: HoldTerms,
-  maxAttempts = 8,
-  delayMs = 400,
+  options?: FindHoldCoinOptions,
 ): Promise<VirtualCoin> {
+  const maxAttempts = options?.maxAttempts ?? 8;
+  const delayMs = options?.delayMs ?? 400;
+  const allowMinimalCarrierFallback = options?.allowMinimalCarrierFallback ?? false;
+  const requiredCarrier = terms.carrierSats || ASSET_HOLD_CARRIER_SATS;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const utxos = await contract.getUtxos();
     const now = { timestamp: new Date() };
-    const match = utxos.find((coin) => {
-      if (!canSpendOffchain(coin, now)) return false;
-      if (terms.kind === "btc") {
-        return BigInt(coin.value) >= terms.holdAmount;
+    const spendable = utxos.filter((coin) => canSpendOffchain(coin, now));
+
+    if (terms.kind === "btc") {
+      const match = spendable.find((coin) => BigInt(coin.value) >= terms.holdAmount);
+      if (match) return match;
+    } else {
+      const assetAmtOf = (coin: VirtualCoin) =>
+        (coin.assets ?? [])
+          .filter((a) => a.assetId === terms.assetId)
+          .reduce((s, a) => s + BigInt(a.amount), 0n);
+
+      const fullMatch = spendable.find(
+        (coin) =>
+          assetAmtOf(coin) >= terms.holdAmount && BigInt(coin.value) >= requiredCarrier,
+      );
+      if (fullMatch) return fullMatch;
+
+      if (allowMinimalCarrierFallback) {
+        const minimalMatch = spendable.find(
+          (coin) => assetAmtOf(coin) >= terms.holdAmount && BigInt(coin.value) >= DUST_SATS,
+        );
+        if (minimalMatch) return minimalMatch;
       }
-      const assetAmt = (coin.assets ?? [])
-        .filter((a) => a.assetId === terms.assetId)
-        .reduce((s, a) => s + BigInt(a.amount), 0n);
-      return assetAmt >= terms.holdAmount && BigInt(coin.value) >= DUST_SATS;
-    });
-    if (match) return match;
+    }
+
     if (attempt < maxAttempts) {
       await new Promise((r) => setTimeout(r, delayMs));
     }
@@ -197,7 +228,9 @@ export async function voidHold(
   explicitCoin?: VirtualCoin,
 ): Promise<SettleHoldResult> {
   const { contract } = verifyAndDeriveHold(merchantArk, terms);
-  const coin = explicitCoin ?? (await findSpendableHoldCoin(contract, terms));
+  const coin =
+    explicitCoin ??
+    (await findSpendableHoldCoin(contract, terms, { allowMinimalCarrierFallback: true }));
   const customerAddr = ArkAddress.decode(terms.customerAddress);
   const heldSats = BigInt(coin.value);
 
@@ -236,7 +269,9 @@ export async function reclaimHold(
   explicitCoin?: VirtualCoin,
 ): Promise<SettleHoldResult> {
   const { contract } = verifyAndDeriveHold(customerArk, terms);
-  const coin = explicitCoin ?? (await findSpendableHoldCoin(contract, terms));
+  const coin =
+    explicitCoin ??
+    (await findSpendableHoldCoin(contract, terms, { allowMinimalCarrierFallback: true }));
   const customerAddr = ArkAddress.decode(terms.customerAddress);
   const heldSats = BigInt(coin.value);
 
@@ -414,15 +449,23 @@ export async function verifyUnilateralExitGuarantees(params: {
 
   let merchantUnilateralSignError = "";
   let merchantUnexpectedlyFinalizedUnilateral = false;
+  let unilateralCaught: unknown;
   try {
     const merchantAttempt = await merchantIdentity.sign(unsignedL1.clone(), [0]);
     merchantAttempt.finalizeIdx(0);
     merchantUnexpectedlyFinalizedUnilateral = true;
   } catch (err) {
+    unilateralCaught = err;
     merchantUnilateralSignError = err instanceof Error ? err.message : String(err);
   }
   if (merchantUnexpectedlyFinalizedUnilateral) {
     throw new Error("Merchant unexpectedly finalized customer-only CSV leaf on L1");
+  }
+  if (!isExpectedL1FinalizationRefusal(merchantUnilateralSignError)) {
+    throw new Error(
+      `Merchant L1 unilateral check failed for unexpected non-signature reason: ${merchantUnilateralSignError}`,
+      { cause: unilateralCaught },
+    );
   }
 
   // Simulate the hold VTXO already unrolled onto Bitcoin L1 (providing the virtual tx bytes
@@ -430,6 +473,7 @@ export async function verifyUnilateralExitGuarantees(params: {
   // that merchantIdentity alone CANNOT finalize `capture` without the operator's tweaked key.
   let merchantCaptureOnchainError = "";
   let merchantUnexpectedlyFinalizedCapture = false;
+  let captureCaught: unknown;
   const simulatedUnrolledArk = await Arkade.connect({
     arkade: merchantArk.arkProvider,
     indexer,
@@ -457,6 +501,7 @@ export async function verifyUnilateralExitGuarantees(params: {
     merchantSignedCapture.finalizeIdx(0);
     merchantUnexpectedlyFinalizedCapture = true;
   } catch (err) {
+    captureCaught = err;
     merchantCaptureOnchainError = err instanceof Error ? err.message : String(err);
   } finally {
     await simulatedUnrolledArk.dispose();
@@ -464,12 +509,10 @@ export async function verifyUnilateralExitGuarantees(params: {
   if (merchantUnexpectedlyFinalizedCapture) {
     throw new Error("Merchant unexpectedly finalized capture leaf on L1 without operator");
   }
-  if (
-    merchantCaptureOnchainError.toLowerCase().includes("nosuchmempool") ||
-    merchantCaptureOnchainError.toLowerCase().includes("missing prevout")
-  ) {
+  if (!isExpectedL1FinalizationRefusal(merchantCaptureOnchainError)) {
     throw new Error(
-      `Unexpected prevout lookup error instead of missing operator signature: ${merchantCaptureOnchainError}`,
+      `Merchant L1 capture check failed for unexpected non-signature reason: ${merchantCaptureOnchainError}`,
+      { cause: captureCaught },
     );
   }
 
@@ -610,6 +653,16 @@ export const ForbiddenSpends = {
     const heldSats = BigInt(coin.value);
 
     if (terms.kind === "btc") {
+      if (actualTaken <= 0n || actualTaken > heldSats) {
+        throw new Error(
+          `overCaptureOutputInflation: actualTaken (${actualTaken}) must be within 1..${heldSats}`,
+        );
+      }
+      if (actualTaken <= witnessedCapture && witnessedCapture <= heldSats) {
+        throw new Error(
+          `overCaptureOutputInflation: probe (${witnessedCapture} witnessed vs ${actualTaken} actual on ${heldSats} held) would be a valid capture instead of an over-capture`,
+        );
+      }
       const leftover = heldSats - actualTaken;
       const outputs =
         leftover >= DUST_SATS
@@ -622,7 +675,7 @@ export const ForbiddenSpends = {
                 { script: merchantAddr.pkScript, amount: actualTaken },
                 { script: customerAddr.subdustPkScript, amount: leftover },
               ]
-            : [{ script: merchantAddr.pkScript, amount: heldSats }];
+            : [{ script: merchantAddr.pkScript, amount: actualTaken }];
 
       return contract.functions
         .capture({ arkadeScript: [witnessedCapture] })
@@ -635,6 +688,16 @@ export const ForbiddenSpends = {
     const heldAssets = (coin.assets ?? [])
       .filter((a) => a.assetId === assetId)
       .reduce((s, a) => s + BigInt(a.amount), 0n);
+    if (actualTaken <= 0n || actualTaken > heldAssets) {
+      throw new Error(
+        `overCaptureOutputInflation: actualTaken (${actualTaken}) must be within 1..${heldAssets}`,
+      );
+    }
+    if (actualTaken <= witnessedCapture && witnessedCapture <= heldAssets) {
+      throw new Error(
+        `overCaptureOutputInflation: probe (${witnessedCapture} witnessed vs ${actualTaken} actual on ${heldAssets} held) would be a valid capture instead of an over-capture`,
+      );
+    }
     const leftoverAssets = heldAssets - actualTaken;
 
     return contract.functions
@@ -649,12 +712,16 @@ export const ForbiddenSpends = {
                 { vout: 0, amount: actualTaken },
                 { vout: 1, amount: leftoverAssets },
               ]
-            : [{ vout: 0, amount: heldAssets }],
+            : [{ vout: 0, amount: actualTaken }],
       })
-      .to([
-        { script: merchantAddr.pkScript, amount: DUST_SATS },
-        { script: customerAddr.pkScript, amount: heldSats - DUST_SATS },
-      ])
+      .to(
+        leftoverAssets > 0n || heldSats - DUST_SATS >= DUST_SATS
+          ? [
+              { script: merchantAddr.pkScript, amount: DUST_SATS },
+              { script: customerAddr.pkScript, amount: heldSats - DUST_SATS },
+            ]
+          : [{ script: merchantAddr.pkScript, amount: heldSats }],
+      )
       .send();
   },
 
@@ -674,6 +741,11 @@ export const ForbiddenSpends = {
 
     if (terms.kind === "btc") {
       const remainder = heldSats - captureAmount;
+      if (remainder <= 0n) {
+        throw new Error(
+          `redirectRemainderToMerchant requires a partial capture with positive remainder (held=${heldSats}, capture=${captureAmount})`,
+        );
+      }
       return contract.functions
         .capture({ arkadeScript: [captureAmount] })
         .from(coin)
@@ -692,6 +764,11 @@ export const ForbiddenSpends = {
       .filter((a) => a.assetId === assetId)
       .reduce((s, a) => s + BigInt(a.amount), 0n);
     const remainderAssets = heldAssets - captureAmount;
+    if (remainderAssets <= 0n) {
+      throw new Error(
+        `redirectRemainderToMerchant requires a partial capture with positive remainder (held=${heldAssets}, capture=${captureAmount})`,
+      );
+    }
 
     return contract.functions
       .capture({ arkadeScript: [captureAmount] })
@@ -746,6 +823,29 @@ export const ForbiddenSpends = {
       .send();
   },
 };
+
+export function isExpectedL1FinalizationRefusal(message: string): boolean {
+  const lower = message.toLowerCase();
+  if (
+    lower.includes("missing prevout") ||
+    lower.includes("prevtxunavailableerror") ||
+    lower.includes("missing virtual tx") ||
+    lower.includes("nosuchmempool") ||
+    lower.includes("fetch failed") ||
+    lower.includes("econnrefused") ||
+    lower.includes("timeout")
+  ) {
+    return false;
+  }
+  return (
+    lower.includes("no taproot scripts signed") ||
+    lower.includes("finalize/taproot") ||
+    lower.includes("unable to finalize") ||
+    lower.includes("missing signature") ||
+    lower.includes("missing tapscript spend sig") ||
+    lower.includes("external leaf signatures are required")
+  );
+}
 
 export function formatHoldAmount(
   amount: bigint,

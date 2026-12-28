@@ -69,6 +69,13 @@ function shortHex(value: string, head = 10, tail = 8): string {
   return `${value.slice(0, head)}…${value.slice(-tail)}`;
 }
 
+function formatUnixTimestamp(seconds: bigint): string {
+  const ms = Number(seconds) * 1000;
+  if (!Number.isFinite(ms)) return `${seconds}s`;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? `${seconds}s` : d.toISOString();
+}
+
 function createDemoMerchantIdentity(): MnemonicIdentity {
   return MnemonicIdentity.fromMnemonic(DEMO_MERCHANT_MNEMONIC, { isMainnet: false });
 }
@@ -187,7 +194,11 @@ async function refreshBalances() {
   render();
 }
 
-function attachWatcher(terms: HoldTerms, offer?: CheckoutOffer) {
+function attachWatcher(
+  terms: HoldTerms,
+  offer?: CheckoutOffer,
+  initialFundingTxid: string | null = null,
+) {
   if (stopActiveWatch) {
     stopActiveWatch();
     stopActiveWatch = null;
@@ -195,10 +206,18 @@ function attachWatcher(terms: HoldTerms, offer?: CheckoutOffer) {
   state.activeTerms = terms;
   state.merchantDerivation = verifyAndDeriveHold(merchantArk, terms, offer);
   state.customerDerivation = verifyAndDeriveHold(customerArk, terms, offer);
+  state.snapshot = null;
+  state.fundingTxid = initialFundingTxid;
   state.exitVerification = null;
   state.captureInput =
     terms.kind === "btc"
-      ? (terms.holdAmount > 600n ? 600n : terms.holdAmount).toString()
+      ? (
+          terms.holdAmount > DUST_SATS && terms.holdAmount <= 2n * DUST_SATS
+            ? DUST_SATS
+            : terms.holdAmount > 600n
+              ? 600n
+              : terms.holdAmount
+        ).toString()
       : ((terms.holdAmount * 6n) / 10n || 1n).toString();
 
   stopActiveWatch = watchHoldStatus({
@@ -217,6 +236,10 @@ function attachWatcher(terms: HoldTerms, offer?: CheckoutOffer) {
       }
       render();
     },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      addLog("error", `Status watcher error: ${msg}`);
+    },
   });
 }
 
@@ -230,16 +253,23 @@ function applyIncomingOffer(offer: CheckoutOffer, uri?: string) {
       customerPubkey: state.customerPubkey,
       customerAddress: state.customerAddress,
     });
-    state.fundingTxid = null;
-    state.snapshot = null;
-    attachWatcher(bound, offer);
+    attachWatcher(bound, offer, null);
   }
   render();
 }
 
 channel?.addEventListener("message", (ev) => {
-  const msg = ev.data as { type?: string; offerUri?: string; txid?: string };
+  const msg = ev.data as {
+    type?: string;
+    offerUri?: string;
+    orderId?: string;
+    txid?: string;
+  };
   if (msg?.type === "offer" && msg.offerUri) {
+    if (state.busy) {
+      addLog("info", "Ignored peer-tab offer while an action is running");
+      return;
+    }
     try {
       const offer = decodeCheckoutOfferUri(msg.offerUri);
       applyIncomingOffer(offer, msg.offerUri);
@@ -247,9 +277,15 @@ channel?.addEventListener("message", (ev) => {
     } catch {
       // Ignore malformed cross-tab messages
     }
-  } else if (msg?.type === "funded" && msg.txid) {
+  } else if (
+    msg?.type === "funded" &&
+    msg.txid &&
+    msg.orderId &&
+    msg.orderId === state.activeTerms?.orderId
+  ) {
     state.fundingTxid = msg.txid;
     refreshBalances().catch(() => {});
+    render();
   }
 });
 
@@ -272,6 +308,8 @@ function phaseBadge(phase: HoldStatusSnapshot["phase"] | undefined): string {
   switch (phase) {
     case "authorized":
       return `<span class="pill btc">AUTHORIZED (LOCKED)</span>`;
+    case "settling":
+      return `<span class="pill warn">SETTLING (INDEXING)</span>`;
     case "captured":
       return `<span class="pill">CAPTURED</span>`;
     case "voided":
@@ -340,7 +378,7 @@ function renderMerchantPanel(): string {
         </div>
         <div class="field">
           <label>Decimals</label>
-          <input id="inp-asset-decimals" type="number" min="0" max="8" value="${state.formAssetDecimals}" />
+          <input id="inp-asset-decimals" type="number" min="0" max="18" step="1" value="${state.formAssetDecimals}" />
         </div>
       `
       : "";
@@ -471,9 +509,12 @@ function renderCustomerPanel(): string {
   const cDeriv = state.customerDerivation;
   const mDeriv = state.merchantDerivation;
   const addressesMatch = Boolean(cDeriv && mDeriv && cDeriv.address === mDeriv.address);
-  const canAuthorize = Boolean(terms && (!snap || snap.phase === "awaiting_funding"));
+  const canAuthorize = Boolean(
+    terms && !state.fundingTxid && (!snap || snap.phase === "awaiting_funding"),
+  );
   const canReclaim = Boolean(terms && snap?.phase === "authorized" && snap.isExpired);
   const isAuthorized = snap?.phase === "authorized";
+  const canTamperEarlyReclaim = Boolean(isAuthorized && !snap?.isExpired && !state.busy);
 
   return `
     <section class="panel">
@@ -502,7 +543,7 @@ function renderCustomerPanel(): string {
             <dt>Hold Amount</dt><dd>${escapeHtml(formatHoldAmount(terms.holdAmount, terms))}${terms.kind === "asset" ? ` + ${terms.carrierSats} sats` : ""}</dd>
             <dt>Merchant Key</dt><dd>${escapeHtml(shortHex(terms.merchantPubkey, 14, 10))}</dd>
             <dt>Customer Key</dt><dd>${escapeHtml(shortHex(terms.customerPubkey, 14, 10))}</dd>
-            <dt>Release Time</dt><dd>${new Date(Number(terms.releaseTime) * 1000).toISOString()} (${terms.releaseTime}s)</dd>
+            <dt>Release Time</dt><dd>${escapeHtml(formatUnixTimestamp(terms.releaseTime))} (${terms.releaseTime}s)</dd>
             <dt>Derived Address</dt><dd>${escapeHtml(cDeriv.address)}</dd>
           </dl>
           <div class="btn-row">
@@ -535,7 +576,7 @@ function renderCustomerPanel(): string {
         <h3>3. Covenant &amp; Signature Tamper Lab (Forbidden Spends)</h3>
         <div class="muted">Submit real tampered PSBTs to Mutinynet while a hold is <strong>Authorized</strong> and verify the contract/operator refuses every single violation:</div>
         <div class="btn-row">
-          <button class="btn danger-outline" data-tamper="early-reclaim" ${!isAuthorized || state.busy ? "disabled" : ""}>Customer Early Reclaim</button>
+          <button class="btn danger-outline" data-tamper="early-reclaim" ${!canTamperEarlyReclaim ? "disabled" : ""}>Customer Early Reclaim</button>
           <button class="btn danger-outline" data-tamper="forged-sig" ${!isAuthorized || state.busy ? "disabled" : ""}>Forged Merchant Sig Capture</button>
           <button class="btn danger-outline" data-tamper="over-capture" ${!isAuthorized || state.busy ? "disabled" : ""}>Merchant Output &gt; Capture</button>
           <button class="btn danger-outline" data-tamper="hijack-remainder" ${!isAuthorized || state.busy ? "disabled" : ""}>Steal Customer Remainder</button>
@@ -706,7 +747,7 @@ function bindEvents() {
     state.formAssetTicker = v;
   });
   bindInput("#inp-asset-decimals", (v) => {
-    state.formAssetDecimals = Number(v) || 0;
+    state.formAssetDecimals = v.trim() === "" ? 0 : Number(v);
   });
   bindInput("#inp-duration", (v) => {
     state.formDurationSec = Math.max(3, Number(v) || 60);
@@ -837,8 +878,10 @@ function bindEvents() {
           indexer,
           state.restoreTxidInput,
         );
-        state.fundingTxid = restored.txid;
-        attachWatcher(restored.terms);
+        state.currentOffer = null;
+        state.currentOfferUri = "";
+        state.offerUriInput = "";
+        attachWatcher(restored.terms, undefined, restored.txid);
         addLog(
           "ok",
           `Restored ${restored.terms.kind.toUpperCase()} hold from TLV 0x50 (${formatHoldAmount(restored.terms.holdAmount, restored.terms)})`,
@@ -851,15 +894,22 @@ function bindEvents() {
   if (btnAuthorize) {
     btnAuthorize.onclick = () =>
       runAction("Authorizing payment hold", async () => {
-        if (!state.activeTerms) throw new Error("No hold terms loaded");
-        const res = await authorizeHold(customerWallet, customerArk, state.activeTerms);
-        state.fundingTxid = res.txid;
+        const termsToFund = state.activeTerms;
+        if (!termsToFund) throw new Error("No hold terms loaded");
+        const res = await authorizeHold(customerWallet, customerArk, termsToFund);
+        if (state.activeTerms?.orderId === termsToFund.orderId) {
+          state.fundingTxid = res.txid;
+        }
         state.restoreTxidInput = res.txid;
-        channel?.postMessage({ type: "funded", txid: res.txid });
+        channel?.postMessage({
+          type: "funded",
+          orderId: termsToFund.orderId,
+          txid: res.txid,
+        });
         await refreshBalances();
         addLog(
           "ok",
-          `Authorized ${formatHoldAmount(state.activeTerms.holdAmount, state.activeTerms)} hold`,
+          `Authorized ${formatHoldAmount(termsToFund.holdAmount, termsToFund)} hold`,
           res.txid,
         );
       });
@@ -869,13 +919,14 @@ function bindEvents() {
   if (btnCapture) {
     btnCapture.onclick = () =>
       runAction("Capturing hold & returning remainder", async () => {
-        if (!state.activeTerms) throw new Error("No active hold");
+        const termsToCapture = state.activeTerms;
+        if (!termsToCapture) throw new Error("No active hold");
         const capAmt = BigInt(state.captureInput || "0");
-        const res = await captureHold(merchantArk, state.activeTerms, capAmt);
+        const res = await captureHold(merchantArk, termsToCapture, capAmt);
         await refreshBalances();
         addLog(
           "ok",
-          `Captured ${formatHoldAmount(res.capturedAmount, state.activeTerms)} & returned ${formatHoldAmount(res.returnedAmount, state.activeTerms)} in same tx`,
+          `Captured ${formatHoldAmount(res.capturedAmount, termsToCapture)} & returned ${formatHoldAmount(res.returnedAmount, termsToCapture)} in same tx`,
           res.txid,
         );
       });
@@ -885,12 +936,13 @@ function bindEvents() {
   if (btnVoid) {
     btnVoid.onclick = () =>
       runAction("Voiding hold (100% refund)", async () => {
-        if (!state.activeTerms) throw new Error("No active hold");
-        const res = await voidHold(merchantArk, state.activeTerms);
+        const termsToVoid = state.activeTerms;
+        if (!termsToVoid) throw new Error("No active hold");
+        const res = await voidHold(merchantArk, termsToVoid);
         await refreshBalances();
         addLog(
           "ok",
-          `Voided hold — returned ${formatHoldAmount(res.returnedAmount, state.activeTerms)} to customer`,
+          `Voided hold — returned ${formatHoldAmount(res.returnedAmount, termsToVoid)} to customer`,
           res.txid,
         );
       });
@@ -900,12 +952,13 @@ function bindEvents() {
   if (btnReclaim) {
     btnReclaim.onclick = () =>
       runAction("Reclaiming expired hold", async () => {
-        if (!state.activeTerms) throw new Error("No active hold");
-        const res = await reclaimHold(customerArk, state.activeTerms);
+        const termsToReclaim = state.activeTerms;
+        if (!termsToReclaim) throw new Error("No active hold");
+        const res = await reclaimHold(customerArk, termsToReclaim);
         await refreshBalances();
         addLog(
           "ok",
-          `Customer reclaimed expired hold (${formatHoldAmount(res.returnedAmount, state.activeTerms)})`,
+          `Customer reclaimed expired hold (${formatHoldAmount(res.returnedAmount, termsToReclaim)})`,
           res.txid,
         );
       });
@@ -947,10 +1000,17 @@ function bindEvents() {
         const coin = await findSpendableHoldCoin(state.merchantDerivation.contract, terms);
 
         if (tamperKind === "early-reclaim") {
+          const nowSec = BigInt(Math.floor(Date.now() / 1000));
+          if (nowSec >= terms.releaseTime - 1n) {
+            throw new Error(
+              "Hold has already expired (or is within 1s of expiry); early-reclaim probe skipped so hold is not settled",
+            );
+          }
           const refused = await assertContractRefusal(
             ForbiddenSpends.earlyReclaim(customerArk, terms, coin),
             "covenant",
             "Early reclaim before releaseTime",
+            { expectedOpcode: "OP_VERIFY" },
           );
           addLog("refused", `[Contract Refused Early Reclaim] ${refused.rawMessage}`);
         } else if (tamperKind === "forged-sig") {
@@ -967,17 +1027,25 @@ function bindEvents() {
           );
           addLog("refused", `[Operator Refused Forged Signature] ${refused.rawMessage}`);
         } else if (tamperKind === "over-capture") {
-          const witnessed =
-            terms.kind === "btc" ? DUST_SATS : (terms.holdAmount / 2n || 1n);
-          const actual =
-            terms.kind === "btc" ? BigInt(coin.value) : terms.holdAmount;
+          const held =
+            terms.kind === "btc"
+              ? BigInt(coin.value)
+              : (coin.assets ?? [])
+                  .filter((a) => a.assetId === terms.assetId)
+                  .reduce((s, a) => s + BigInt(a.amount), 0n);
+          const minCap = terms.kind === "btc" ? DUST_SATS : 1n;
+          // If held > minCap, witness minCap while taking all `held` in vout 0.
+          // If held === minCap (no room to inflate output within input value), witness held + 1
+          // while taking `held` in vout 0 — still refused by covenant without settling the hold.
+          const [witnessed, actual] =
+            held > minCap ? [minCap, held] : [held + 1n, held];
           const refused = await assertContractRefusal(
             ForbiddenSpends.overCaptureOutputInflation(
               merchantArk,
               terms,
               coin,
               witnessed,
-              actual === witnessed ? witnessed + 1n : actual,
+              actual,
             ),
             "covenant",
             "Output exceeds witnessed captureAmount",
@@ -990,6 +1058,7 @@ function bindEvents() {
             ForbiddenSpends.redirectRemainderToMerchant(merchantArk, terms, coin, cap),
             "covenant",
             "Customer remainder redirected to merchant",
+            { expectedOpcode: "OP_EQUALVERIFY" },
           );
           addLog("refused", `[Contract Refused Remainder Theft] ${refused.rawMessage}`);
         } else if (tamperKind === "hijack-void") {
@@ -997,6 +1066,7 @@ function bindEvents() {
             ForbiddenSpends.redirectVoidToMerchant(merchantArk, terms, coin),
             "covenant",
             "Void payout redirected to merchant",
+            { expectedOpcode: "OP_EQUALVERIFY" },
           );
           addLog("refused", `[Contract Refused Void Redirect] ${refused.rawMessage}`);
         }
@@ -1067,8 +1137,10 @@ async function boot() {
         indexer,
         state.restoreTxidInput,
       );
-      state.fundingTxid = restored.txid;
-      attachWatcher(restored.terms);
+      state.currentOffer = null;
+      state.currentOfferUri = "";
+      state.offerUriInput = "";
+      attachWatcher(restored.terms, undefined, restored.txid);
       addLog("ok", "Restored hold from URL ?txid= parameter", restored.txid);
     }
   } catch (err) {

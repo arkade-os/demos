@@ -190,6 +190,7 @@ try {
     ForbiddenSpends.earlyReclaim(customerArk, btcTerms, btcCoin),
     "covenant",
     "BTC early reclaim before releaseTime",
+    { expectedOpcode: "OP_VERIFY" },
   );
   console.log(`  [Refused as expected] Early reclaim -> ${earlyBtcErr.rawMessage}`);
 
@@ -212,14 +213,16 @@ try {
     ForbiddenSpends.overCaptureOutputInflation(merchantArk, btcTerms, btcCoin, 600n, 670n),
     "covenant",
     "BTC merchant taking more than witnessed captureAmount",
+    { expectedOpcode: "OP_NUMEQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Output > captureAmount -> ${inflateBtcErr.rawMessage}`);
 
-  // Forbidden BTC Spend 4: Merchant witnesses capture=1,500 (> 1,000 held)
+  // Forbidden BTC Spend 4: Merchant witnesses capture=1,500 (> 1,000 held) while output 0 is 1,000
   const exceedBtcErr = await assertContractRefusal(
     ForbiddenSpends.overCaptureOutputInflation(merchantArk, btcTerms, btcCoin, 1_500n, 1_000n),
     "covenant",
     "BTC captureAmount exceeding hold",
+    { expectedOpcode: "OP_NUMEQUALVERIFY" },
   );
   console.log(`  [Refused as expected] captureAmount > held -> ${exceedBtcErr.rawMessage}`);
 
@@ -228,6 +231,7 @@ try {
     ForbiddenSpends.redirectRemainderToMerchant(merchantArk, btcTerms, btcCoin, 600n),
     "covenant",
     "BTC remainder redirected to merchant",
+    { expectedOpcode: "OP_EQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Remainder redirect -> ${hijackBtcErr.rawMessage}`);
 
@@ -283,13 +287,25 @@ try {
     ),
     "covenant",
     "BTC sub-dust rounding theft",
+    { expectedOpcode: "OP_NUMEQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Sub-dust rounding theft -> ${subdustTheftErr.rawMessage}`);
 
   const subdustCap = await captureHold(merchantArk, subdustTerms, DUST_SATS, subdustCoin);
   openHolds.delete(subdustTerms.orderId);
   console.log(
-    `Captured 330 sats & returned 1 sat subdust to customer: ${EXPLORER_URL}/tx/${subdustCap.txid}\n`,
+    `Captured 330 sats & returned 1 sat subdust to customer: ${EXPLORER_URL}/tx/${subdustCap.txid}`,
+  );
+  const subdustCapturedSnap = await waitForHoldPhase(
+    indexer,
+    subdustAuth.contract,
+    subdustTerms,
+    "captured",
+  );
+  assert.equal(subdustCapturedSnap.settlement?.capturedAmount, DUST_SATS);
+  assert.equal(subdustCapturedSnap.settlement?.returnedAmount, 1n);
+  console.log(
+    `Watcher classified subdust spend -> phase=${subdustCapturedSnap.phase}, merchant=${subdustCapturedSnap.settlement?.capturedAmount} sats, customer=${subdustCapturedSnap.settlement?.returnedAmount} sat (subdust)\n`,
   );
 
   // ---------------------------------------------------------------------------
@@ -339,6 +355,7 @@ try {
     ForbiddenSpends.redirectVoidToMerchant(merchantArk, voidBtcTerms, voidBtcCoin),
     "covenant",
     "BTC void redirected to merchant",
+    { expectedOpcode: "OP_EQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Void redirect -> ${badVoidBtcErr.rawMessage}`);
 
@@ -450,6 +467,7 @@ try {
     ForbiddenSpends.earlyReclaim(customerArk, assetTerms, assetCoin),
     "covenant",
     "Asset early reclaim before releaseTime",
+    { expectedOpcode: "OP_VERIFY" },
   );
   console.log(`  [Refused as expected] Asset early reclaim -> ${earlyAssetErr.rawMessage}`);
 
@@ -472,6 +490,7 @@ try {
     ForbiddenSpends.overCaptureOutputInflation(merchantArk, assetTerms, assetCoin, 320n, 420n),
     "covenant",
     "Asset output exceeding witnessed captureAmount",
+    { expectedOpcode: "OP_NUMEQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Asset over-capture -> ${inflateAssetErr.rawMessage}`);
 
@@ -480,6 +499,7 @@ try {
     ForbiddenSpends.redirectRemainderToMerchant(merchantArk, assetTerms, assetCoin, 320n),
     "covenant",
     "Asset remainder redirected to merchant",
+    { expectedOpcode: "OP_EQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Asset remainder redirect -> ${hijackAssetErr.rawMessage}`);
 
@@ -534,6 +554,7 @@ try {
     ForbiddenSpends.redirectVoidToMerchant(merchantArk, voidAssetTerms, voidAssetCoin),
     "covenant",
     "Asset void redirected to merchant",
+    { expectedOpcode: "OP_EQUALVERIFY" },
   );
   console.log(`  [Refused as expected] Asset void redirect -> ${badVoidAssetErr.rawMessage}`);
 
@@ -628,8 +649,11 @@ try {
   for (const [, entry] of openHolds) {
     try {
       await voidHold(merchantArk, entry.terms);
-    } catch {
-      // Best-effort cleanup so demo runs never leave unsettled holds behind
+    } catch (cleanupErr) {
+      console.warn(
+        `[cleanup] Failed to void unsettled hold ${entry.terms.orderId}:`,
+        cleanupErr instanceof Error ? cleanupErr.message : cleanupErr,
+      );
     }
   }
   if (customerAddressForCleanup) {
@@ -650,8 +674,11 @@ try {
           await customerWallet.assetManager.burn({ assetId: mintedDemoAssetId, amount: rem });
         }
       }
-    } catch {
-      // Best-effort cleanup
+    } catch (cleanupErr) {
+      console.warn(
+        "[cleanup] Failed to recycle merchant funds or burn temporary asset:",
+        cleanupErr instanceof Error ? cleanupErr.message : cleanupErr,
+      );
     }
   }
   await Promise.all([

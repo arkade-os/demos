@@ -205,6 +205,7 @@ export interface ClassifiedSpendFailure {
   category: SpendFailureCategory;
   rawMessage: string;
   opcode?: string;
+  /** All `require(..., "message")` annotations present on the function's source map (for diagnostics). */
   sourceMessages: string[];
 }
 
@@ -247,11 +248,14 @@ export function classifySpendFailure(
     rawMessage.includes("missing tapscript spend sig") ||
     rawMessage.includes("invalid signature") ||
     rawMessage.includes("signature verification failed") ||
-    rawMessage.includes("failed to verify") ||
+    rawMessage.includes("failed to verify signature") ||
+    rawMessage.includes("failed to verify tapscript") ||
     rawMessage.includes("external leaf signatures are required") ||
     rawMessage.includes("schnorr signature") ||
     rawMessage.includes("invalid schnorr") ||
-    rawMessage.includes("tapscript spend sig")
+    rawMessage.includes("tapscript spend sig") ||
+    rawMessage.includes("No taproot scripts signed") ||
+    rawMessage.includes("finalize/taproot: empty witness")
   ) {
     return { category: "signature", rawMessage, sourceMessages: [] };
   }
@@ -276,7 +280,10 @@ export async function assertContractRefusal(
   attempt: Promise<unknown>,
   expectedCategory: "covenant" | "signature",
   description: string,
-  fn?: { def: arkade.ArkadeFunction },
+  options?: {
+    fn?: { def: arkade.ArkadeFunction };
+    expectedOpcode?: string;
+  },
 ): Promise<ClassifiedSpendFailure> {
   let caught: unknown;
   let resolved = false;
@@ -293,10 +300,16 @@ export async function assertContractRefusal(
     );
   }
 
-  const classified = classifySpendFailure(caught, fn);
+  const classified = classifySpendFailure(caught, options?.fn);
   if (classified.category !== expectedCategory) {
     throw new Error(
       `Forbidden spend (${description}) failed for unexpected reason [${classified.category}] instead of [${expectedCategory}]: ${classified.rawMessage}`,
+      { cause: caught },
+    );
+  }
+  if (options?.expectedOpcode && classified.opcode !== options.expectedOpcode) {
+    throw new Error(
+      `Forbidden spend (${description}) failed at opcode [${classified.opcode ?? "unknown"}] instead of expected [${options.expectedOpcode}]: ${classified.rawMessage}`,
       { cause: caught },
     );
   }

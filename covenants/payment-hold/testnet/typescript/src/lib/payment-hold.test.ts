@@ -24,7 +24,12 @@ import {
   instantiateHoldContract,
   randomOrderId,
 } from "./contracts.ts";
-import { formatHoldAmount } from "./gateway.ts";
+import {
+  findSpendableHoldCoin,
+  ForbiddenSpends,
+  formatHoldAmount,
+  isExpectedL1FinalizationRefusal,
+} from "./gateway.ts";
 import {
   bindCustomerToOffer,
   createCheckoutOffer,
@@ -34,9 +39,10 @@ import {
   encodeHoldTerms,
   HoldTermsPacket,
   type HoldTerms,
+  validateHoldTerms,
   verifyAndDeriveHold,
 } from "./terms.ts";
-import { classifyHoldSpend } from "./watcher.ts";
+import { classifyHoldSpend, fetchHoldStatus, watchHoldStatus } from "./watcher.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const contractsDir = resolve(__dirname, "../../contracts");
@@ -438,7 +444,7 @@ describe("PaymentHold & AssetPaymentHold offline verification", () => {
   });
 
   it("strictly rejects non-contract errors (like missing prevout tx) in assertContractRefusal", async () => {
-    // Genuine covenant rejection passes
+    // Genuine covenant rejection passes with pinned opcode
     const cov = await assertContractRefusal(
       Promise.reject(
         new Error(
@@ -447,9 +453,26 @@ describe("PaymentHold & AssetPaymentHold offline verification", () => {
       ),
       "covenant",
       "over-capture check",
+      { expectedOpcode: "OP_NUMEQUALVERIFY" },
     );
     assert.equal(cov.category, "covenant");
     assert.equal(cov.opcode, "OP_NUMEQUALVERIFY");
+
+    // Wrong opcode must fail even when category is covenant
+    await assert.rejects(
+      () =>
+        assertContractRefusal(
+          Promise.reject(
+            new Error(
+              "INTERNAL_ERROR (code 13): failed to verify arkade scripts: failed to execute arkade script: opcode=OP_VERIFY",
+            ),
+          ),
+          "covenant",
+          "opcode pin check",
+          { expectedOpcode: "OP_NUMEQUALVERIFY" },
+        ),
+      /failed at opcode \[OP_VERIFY\] instead of expected \[OP_NUMEQUALVERIFY\]/,
+    );
 
     // Genuine signature rejection passes
     const sig = await assertContractRefusal(
@@ -458,6 +481,21 @@ describe("PaymentHold & AssetPaymentHold offline verification", () => {
       "unauthorized signer check",
     );
     assert.equal(sig.category, "signature");
+
+    // Generic `failed to verify arkade scripts` (without signature specifics) MUST NOT match `signature`
+    assert.equal(
+      classifySpendFailure(new Error("INTERNAL_ERROR: failed to verify arkade scripts")).category,
+      "other",
+    );
+    await assert.rejects(
+      () =>
+        assertContractRefusal(
+          Promise.reject(new Error("INTERNAL_ERROR: failed to verify arkade scripts")),
+          "signature",
+          "narrow signature check",
+        ),
+      /failed for unexpected reason \[other\] instead of \[signature\]/,
+    );
 
     // `missing prevout tx` (the exact PR #7 regression!) MUST NOT pass as a contract refusal!
     assert.equal(classifySpendFailure(new Error("missing prevout tx abc123")).category, "other");
@@ -469,6 +507,305 @@ describe("PaymentHold & AssetPaymentHold offline verification", () => {
           "regression guard",
         ),
       /failed for unexpected reason \[other\] instead of \[covenant\]/,
+    );
+  });
+
+  it("enforces strict carrierSats, integer assetDecimals, and bounded releaseTime in offer & terms validation", async () => {
+    const { merchantPubHex, customerPubHex, merchantAddress, customerAddress, sampleAssetId } =
+      await makeOfflineFixtures();
+
+    // Asset holds require >= 660 carrier sats so partial captures can fund both merchant & customer outputs
+    assert.throws(
+      () =>
+        createCheckoutOffer({
+          kind: "asset",
+          holdAmount: 500n,
+          assetId: sampleAssetId,
+          carrierSats: DUST_SATS,
+          merchantPubkey: merchantPubHex,
+          merchantAddress,
+          releaseTime: 1_900_000_000n,
+        }),
+      /carrierSats.*must be >= 660/,
+    );
+
+    // Non-integer or out-of-range assetDecimals must fail cleanly
+    for (const badDecimals of [1.5, -1, 19, Number.NaN]) {
+      assert.throws(
+        () =>
+          createCheckoutOffer({
+            kind: "asset",
+            holdAmount: 500n,
+            assetId: sampleAssetId,
+            assetDecimals: badDecimals,
+            merchantPubkey: merchantPubHex,
+            merchantAddress,
+            releaseTime: 1_900_000_000n,
+          }),
+        /assetDecimals must be an integer between 0 and 18/,
+      );
+    }
+
+    // Malformed `assetDecimals` in base64url-encoded offer URI must be rejected instead of defaulting to 0
+    const validOffer = createCheckoutOffer({
+      kind: "asset",
+      holdAmount: 500n,
+      assetId: sampleAssetId,
+      assetDecimals: 2,
+      merchantPubkey: merchantPubHex,
+      merchantAddress,
+      releaseTime: 1_900_000_000n,
+    });
+    const rawPayload = JSON.parse(
+      Buffer.from(
+        encodeCheckoutOfferUri(validOffer).slice("arkade-hold://checkout/".length),
+        "base64url",
+      ).toString("utf8"),
+    ) as Record<string, unknown>;
+    for (const badRaw of ["abc", "", null, 1.5]) {
+      const tamperedToken = Buffer.from(
+        JSON.stringify({ ...rawPayload, assetDecimals: badRaw }),
+        "utf8",
+      ).toString("base64url");
+      assert.throws(
+        () => decodeCheckoutOfferUri(`arkade-hold://checkout/${tamperedToken}`),
+        /assetDecimals must be an integer between 0 and 18/,
+      );
+    }
+
+    // Out-of-range releaseTime rejected in validateHoldTerms
+    const baseTerms: HoldTerms = {
+      kind: "btc",
+      orderId: randomOrderId(),
+      holdAmount: 1_000n,
+      carrierSats: 0n,
+      merchantPubkey: merchantPubHex,
+      customerPubkey: customerPubHex,
+      merchantAddress,
+      customerAddress,
+      releaseTime: 0n,
+    };
+    assert.throws(() => validateHoldTerms(baseTerms), /releaseTime/);
+    assert.throws(
+      () => validateHoldTerms({ ...baseTerms, releaseTime: 999_999_999_999_999n }),
+      /releaseTime/,
+    );
+  });
+
+  it("ignores underfunded VTXOs, reports 'settling' while spend PSBT indexes, and drops out-of-order watcher polls", async () => {
+    const {
+      merchantArk,
+      merchantPubHex,
+      customerPubHex,
+      merchantAddress,
+      customerAddress,
+      sampleAssetId,
+    } = await makeOfflineFixtures();
+
+    const assetTerms: HoldTerms = {
+      kind: "asset",
+      orderId: randomOrderId(),
+      holdAmount: 500n,
+      carrierSats: ASSET_HOLD_CARRIER_SATS,
+      assetId: sampleAssetId,
+      merchantPubkey: merchantPubHex,
+      customerPubkey: customerPubHex,
+      merchantAddress,
+      customerAddress,
+      releaseTime: 1_900_000_000n,
+    };
+    const assetContract = instantiateHoldContract(merchantArk, assetTerms);
+
+    const underfundedAssetCoin = {
+      txid: "underfunded-tx",
+      vout: 0,
+      value: Number(DUST_SATS), // only 330 sats instead of 660 carrierSats
+      assets: [{ assetId: sampleAssetId, amount: 500 }],
+      isSpent: false,
+      status: { confirmed: false, isLeaf: false },
+      virtualStatus: { state: "preconfirmed" },
+      createdAt: new Date(),
+    };
+
+    // 1. Underfunded output cannot spoof `authorized`
+    const mockUnderfundedIndexer = {
+      getVtxos: async () => ({ vtxos: [underfundedAssetCoin] }),
+      getVirtualTxs: async () => ({ txs: [] }),
+    };
+    const snapUnderfunded = await fetchHoldStatus(
+      mockUnderfundedIndexer as never,
+      assetContract,
+      assetTerms,
+    );
+    assert.equal(snapUnderfunded.phase, "awaiting_funding");
+
+    // 2. Spent hold output whose spending PSBT hasn't indexed yet reports `settling` (not `authorized`)
+    const spentValidCoin = {
+      ...underfundedAssetCoin,
+      txid: "valid-hold-tx",
+      value: Number(ASSET_HOLD_CARRIER_SATS),
+      isSpent: true,
+      arkTxId: "pending-spend-txid",
+    };
+    const mockSettlingIndexer = {
+      getVtxos: async () => ({ vtxos: [underfundedAssetCoin, spentValidCoin] }),
+      getVirtualTxs: async () => ({ txs: [] }),
+    };
+    const snapSettling = await fetchHoldStatus(
+      mockSettlingIndexer as never,
+      assetContract,
+      assetTerms,
+    );
+    assert.equal(snapSettling.phase, "settling");
+    assert.equal(snapSettling.holdVtxo?.txid, "valid-hold-tx");
+
+    // 3. Monotonic generation counter discards slower stale polls in watchHoldStatus
+    let callCount = 0;
+    let resolveSlowFirstPoll!: (val: { vtxos: unknown[] }) => void;
+    const slowFirstPoll = new Promise<{ vtxos: unknown[] }>((res) => {
+      resolveSlowFirstPoll = res;
+    });
+    const observedPhases: string[] = [];
+
+    const mockRacingIndexer = {
+      getVtxos: () => {
+        callCount++;
+        if (callCount === 1) return slowFirstPoll;
+        return Promise.resolve({
+          vtxos: [{ ...spentValidCoin, isSpent: false, arkTxId: undefined }],
+        });
+      },
+      getVirtualTxs: async () => ({ txs: [] }),
+      subscribeForScripts: async () => {
+        throw new Error("polling-only test");
+      },
+      getSubscription: async function* () {},
+    };
+
+    const stop = watchHoldStatus({
+      indexer: mockRacingIndexer as never,
+      contract: assetContract,
+      terms: assetTerms,
+      pollIntervalMs: 15,
+      onUpdate: (s) => observedPhases.push(s.phase),
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+    // Now resolve the stale first poll with empty vtxos (`awaiting_funding`): must be ignored!
+    resolveSlowFirstPoll({ vtxos: [] });
+    await new Promise((r) => setTimeout(r, 20));
+    stop();
+
+    assert.ok(observedPhases.includes("authorized"));
+    assert.equal(observedPhases.at(-1), "authorized");
+  });
+
+  it("guards coin selection, L1 finalization error checks, and over-capture probes", async () => {
+    const {
+      merchantArk,
+      merchantPubHex,
+      customerPubHex,
+      merchantAddress,
+      customerAddress,
+      sampleAssetId,
+    } = await makeOfflineFixtures();
+
+    const assetTerms: HoldTerms = {
+      kind: "asset",
+      orderId: randomOrderId(),
+      holdAmount: 500n,
+      carrierSats: ASSET_HOLD_CARRIER_SATS,
+      assetId: sampleAssetId,
+      merchantPubkey: merchantPubHex,
+      customerPubkey: customerPubHex,
+      merchantAddress,
+      customerAddress,
+      releaseTime: 1_900_000_000n,
+    };
+
+    const coin330 = {
+      txid: "underfunded-330",
+      vout: 0,
+      value: 330,
+      assets: [{ assetId: sampleAssetId, amount: 500 }],
+      isSpent: false,
+      isUnrolled: false,
+      status: { confirmed: false, isLeaf: false },
+      virtualStatus: { state: "preconfirmed" },
+      createdAt: new Date(),
+    };
+    const coin660 = {
+      ...coin330,
+      txid: "valid-660",
+      value: 660,
+    };
+
+    // Default findSpendableHoldCoin skips 330-sat coin and selects the 660-sat coin
+    const mockContractBoth = {
+      address: "tark1mock",
+      getUtxos: async () => [coin330, coin660],
+    };
+    const picked = await findSpendableHoldCoin(mockContractBoth as never, assetTerms, {
+      maxAttempts: 1,
+    });
+    assert.equal(picked.txid, "valid-660");
+
+    // With only an underfunded 330-sat coin: capture selection rejects, void/reclaim fallback recovers it
+    const mockContractOnly330 = {
+      address: "tark1mock",
+      getUtxos: async () => [coin330],
+    };
+    await assert.rejects(
+      () => findSpendableHoldCoin(mockContractOnly330 as never, assetTerms, { maxAttempts: 1 }),
+      /No spendable hold VTXO/,
+    );
+    const fallbackPicked = await findSpendableHoldCoin(mockContractOnly330 as never, assetTerms, {
+      maxAttempts: 1,
+      allowMinimalCarrierFallback: true,
+    });
+    assert.equal(fallbackPicked.txid, "underfunded-330");
+
+    // L1 finalization refusal classifier accepts missing-witness errors and rejects infra/prevout errors
+    assert.equal(isExpectedL1FinalizationRefusal("No taproot scripts signed"), true);
+    assert.equal(isExpectedL1FinalizationRefusal("finalize/taproot: empty witness"), true);
+    assert.equal(isExpectedL1FinalizationRefusal("Missing virtual tx deadbeef"), false);
+    assert.equal(isExpectedL1FinalizationRefusal("missing prevout tx deadbeef"), false);
+    assert.equal(isExpectedL1FinalizationRefusal("TypeError: fetch failed"), false);
+
+    // overCaptureOutputInflation refuses to silently degrade into a valid full capture (actual === witnessed === held)
+    const btcTerms: HoldTerms = {
+      kind: "btc",
+      orderId: randomOrderId(),
+      holdAmount: DUST_SATS,
+      carrierSats: 0n,
+      merchantPubkey: merchantPubHex,
+      customerPubkey: customerPubHex,
+      merchantAddress,
+      customerAddress,
+      releaseTime: 1_900_000_000n,
+    };
+    const coinBtc330 = { ...coin330, txid: "btc-330", assets: undefined };
+    await assert.rejects(
+      () =>
+        ForbiddenSpends.overCaptureOutputInflation(
+          merchantArk,
+          btcTerms,
+          coinBtc330 as never,
+          DUST_SATS,
+          DUST_SATS,
+        ),
+      /would be a valid capture instead of an over-capture/,
+    );
+    await assert.rejects(
+      () =>
+        ForbiddenSpends.overCaptureOutputInflation(
+          merchantArk,
+          btcTerms,
+          coinBtc330 as never,
+          DUST_SATS,
+          DUST_SATS + 1n,
+        ),
+      /must be within 1\.\.330/,
     );
   });
 });

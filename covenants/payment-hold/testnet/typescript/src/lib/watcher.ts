@@ -6,12 +6,18 @@ import {
   Transaction,
   type VirtualCoin,
 } from "@arkade-os/sdk";
-import { bytesToHex, equalBytes, type HoldContract } from "./contracts.ts";
+import {
+  ASSET_HOLD_CARRIER_SATS,
+  bytesToHex,
+  equalBytes,
+  type HoldContract,
+} from "./contracts.ts";
 import { base64ToBytes, type HoldTerms } from "./terms.ts";
 
 export type HoldPhase =
   | "awaiting_funding"
   | "authorized"
+  | "settling"
   | "captured"
   | "voided"
   | "reclaimed"
@@ -225,6 +231,19 @@ export function classifyHoldSpend(
   };
 }
 
+function vtxoMeetsHoldTerms(vtxo: VirtualCoin, terms: HoldTerms): boolean {
+  const sats = BigInt(vtxo.value);
+  if (terms.kind === "btc") {
+    return sats >= terms.holdAmount;
+  }
+  const requiredCarrier = terms.carrierSats || ASSET_HOLD_CARRIER_SATS;
+  if (sats < requiredCarrier) return false;
+  const assetAmt = (vtxo.assets ?? [])
+    .filter((a) => a.assetId === terms.assetId)
+    .reduce((sum, a) => sum + BigInt(a.amount), 0n);
+  return assetAmt >= terms.holdAmount;
+}
+
 /**
  * Query the public Arkade indexer for the current lifecycle phase of a payment hold
  * without relying on any backend database.
@@ -240,7 +259,10 @@ export async function fetchHoldStatus(
   const secondsUntilExpiry = Number(terms.releaseTime) - nowUnixSec;
   const isExpired = secondsUntilExpiry <= 0;
 
-  if (vtxos.length === 0) {
+  // Exclude unrelated / underfunded outputs so dust or partial sends cannot spoof authorization
+  // or hide a properly funded hold's settlement history.
+  const qualifying = vtxos.filter((v) => vtxoMeetsHoldTerms(v, terms));
+  if (qualifying.length === 0) {
     return {
       phase: "awaiting_funding",
       address: contract.address,
@@ -252,8 +274,8 @@ export async function fetchHoldStatus(
     };
   }
 
-  // Prefer an unspent VTXO if multiple exist, otherwise inspect the most recent VTXO
-  const sorted = [...vtxos].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  // Prefer an unspent qualifying VTXO if multiple exist, otherwise inspect the most recent one
+  const sorted = [...qualifying].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const activeVtxo = sorted.find((v) => !v.isSpent && !v.spentBy && !v.isUnrolled) ?? sorted[0]!;
 
   const fundedSats = BigInt(activeVtxo.value);
@@ -308,7 +330,7 @@ export async function fetchHoldStatus(
 
   if (!spendingTx) {
     return {
-      phase: "authorized",
+      phase: "settling",
       address: contract.address,
       pkScriptHex,
       holdVtxo: activeVtxo,
@@ -365,14 +387,20 @@ export function watchHoldStatus(params: {
   const abortController = new AbortController();
   let stopped = false;
   let subscriptionId: string | undefined;
+  let latestGeneration = 0;
 
   const refresh = async () => {
     if (stopped) return;
+    const myGeneration = ++latestGeneration;
     try {
       const snap = await fetchHoldStatus(indexer, contract, terms);
-      if (!stopped) onUpdate(snap);
+      if (!stopped && myGeneration === latestGeneration) {
+        onUpdate(snap);
+      }
     } catch (err) {
-      if (!stopped) onError?.(err);
+      if (!stopped && myGeneration === latestGeneration) {
+        onError?.(err);
+      }
     }
   };
 

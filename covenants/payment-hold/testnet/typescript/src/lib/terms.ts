@@ -75,6 +75,25 @@ export interface CheckoutOffer {
   description?: string;
 }
 
+const MAX_RELEASE_TIME_UNIX_SEC = 253_402_300_799n; // 9999-12-31T23:59:59Z
+const MAX_ASSET_DECIMALS = 18;
+
+function validateAssetDecimals(decimals: number | undefined): number {
+  const resolved = decimals ?? 0;
+  if (!Number.isInteger(resolved) || resolved < 0 || resolved > MAX_ASSET_DECIMALS) {
+    throw new Error(`assetDecimals must be an integer between 0 and ${MAX_ASSET_DECIMALS}`);
+  }
+  return resolved;
+}
+
+function validateReleaseTime(releaseTime: bigint): void {
+  if (releaseTime <= 0n || releaseTime > MAX_RELEASE_TIME_UNIX_SEC) {
+    throw new Error(
+      `HoldTerms.releaseTime (${releaseTime}) must be between 1 and ${MAX_RELEASE_TIME_UNIX_SEC}`,
+    );
+  }
+}
+
 export function createCheckoutOffer(params: {
   kind: HoldCurrencyKind;
   holdAmount: bigint;
@@ -93,23 +112,32 @@ export function createCheckoutOffer(params: {
   if (kind === "btc" && params.holdAmount < DUST_SATS) {
     throw new Error(`BTC holdAmount (${params.holdAmount}) must be at least ${DUST_SATS} sats`);
   }
+  let resolvedDecimals: number | undefined;
+  const resolvedCarrier = kind === "asset" ? (params.carrierSats ?? ASSET_HOLD_CARRIER_SATS) : 0n;
   if (kind === "asset") {
     if (!params.assetId) throw new Error("Asset checkout offer requires assetId");
     asset.AssetId.fromString(params.assetId);
     if (params.holdAmount <= 0n) throw new Error("Asset holdAmount must be positive");
+    resolvedDecimals = validateAssetDecimals(params.assetDecimals);
+    if (resolvedCarrier < ASSET_HOLD_CARRIER_SATS) {
+      throw new Error(
+        `Asset carrierSats (${resolvedCarrier}) must be >= ${ASSET_HOLD_CARRIER_SATS} sats to support partial capture`,
+      );
+    }
   }
   const nowSec = BigInt(Math.floor(Date.now() / 1000));
   const releaseTime =
     params.releaseTime ?? nowSec + BigInt(Math.max(1, params.holdDurationSeconds ?? 300));
+  validateReleaseTime(releaseTime);
 
   return {
     kind,
     orderId: params.orderId ?? randomOrderId(),
     holdAmount: params.holdAmount,
-    carrierSats: kind === "asset" ? (params.carrierSats ?? ASSET_HOLD_CARRIER_SATS) : 0n,
+    carrierSats: resolvedCarrier,
     assetId: kind === "asset" ? params.assetId : undefined,
     assetTicker: kind === "asset" ? params.assetTicker : undefined,
-    assetDecimals: kind === "asset" ? (params.assetDecimals ?? 0) : undefined,
+    assetDecimals: resolvedDecimals,
     merchantPubkey: params.merchantPubkey.toLowerCase(),
     merchantAddress: params.merchantAddress,
     releaseTime,
@@ -157,9 +185,7 @@ export function validateHoldTerms(terms: HoldTerms): void {
   if (mAddr.hrp !== cAddr.hrp || !equalBytes(mAddr.serverPubKey, cAddr.serverPubKey)) {
     throw new Error("Merchant and customer Ark addresses must target the same operator/network");
   }
-  if (terms.releaseTime <= 0n) {
-    throw new Error("HoldTerms.releaseTime must be a positive Unix timestamp");
-  }
+  validateReleaseTime(terms.releaseTime);
   if (terms.kind === "btc") {
     if (terms.holdAmount < DUST_SATS) {
       throw new Error(`BTC holdAmount must be >= ${DUST_SATS} sats`);
@@ -168,8 +194,11 @@ export function validateHoldTerms(terms: HoldTerms): void {
     if (!terms.assetId) throw new Error("Asset hold requires assetId");
     asset.AssetId.fromString(terms.assetId);
     if (terms.holdAmount <= 0n) throw new Error("Asset holdAmount must be > 0");
-    if (terms.carrierSats < DUST_SATS) {
-      throw new Error(`Asset carrierSats must be >= ${DUST_SATS} sats`);
+    validateAssetDecimals(terms.assetDecimals);
+    if (terms.carrierSats < ASSET_HOLD_CARRIER_SATS) {
+      throw new Error(
+        `Asset carrierSats (${terms.carrierSats}) must be >= ${ASSET_HOLD_CARRIER_SATS} sats`,
+      );
     }
   }
 }
@@ -444,6 +473,12 @@ export function decodeCheckoutOfferUri(input: string): CheckoutOffer {
     unknown
   >;
   const kind = raw.kind === "asset" ? "asset" : "btc";
+  const parsedDecimals =
+    raw.assetDecimals === undefined
+      ? undefined
+      : typeof raw.assetDecimals === "number"
+        ? raw.assetDecimals
+        : Number.NaN;
   return createCheckoutOffer({
     kind,
     orderId: String(raw.orderId),
@@ -451,7 +486,7 @@ export function decodeCheckoutOfferUri(input: string): CheckoutOffer {
     carrierSats: raw.carrierSats !== undefined ? BigInt(String(raw.carrierSats)) : undefined,
     assetId: typeof raw.assetId === "string" ? raw.assetId : undefined,
     assetTicker: typeof raw.assetTicker === "string" ? raw.assetTicker : undefined,
-    assetDecimals: typeof raw.assetDecimals === "number" ? raw.assetDecimals : undefined,
+    assetDecimals: parsedDecimals,
     merchantPubkey: String(raw.merchantPubkey),
     merchantAddress: String(raw.merchantAddress),
     releaseTime: BigInt(String(raw.releaseTime)),
