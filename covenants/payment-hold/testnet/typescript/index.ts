@@ -1,82 +1,94 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  ArkAddress,
   Arkade,
+  ASSET_CARRIER_SATS,
+  asset,
+  canSpendOffchain,
   InMemoryContractRepository,
   InMemoryWalletRepository,
   MnemonicIdentity,
-  RestIndexerProvider,
   RestOperatorProvider,
   SingleKey,
   type VirtualCoin,
   Wallet,
 } from "@arkade-os/sdk";
-import {
-  ASSET_HOLD_CARRIER_SATS,
-  assertContractRefusal,
-  bytesToHex,
-  DUST_SATS,
-  type HoldContract,
-} from "./src/lib/contracts.ts";
-import {
-  authorizeHold,
-  captureHold,
-  findSpendableHoldCoin,
-  ForbiddenSpends,
-  formatHoldAmount,
-  reclaimHold,
-  verifyUnilateralExitGuarantees,
-  voidHold,
-} from "./src/lib/gateway.ts";
-import {
-  bindCustomerToOffer,
-  createCheckoutOffer,
-  type HoldTerms,
-  restoreHoldFromPublicChain,
-  verifyAndDeriveHold,
-} from "./src/lib/terms.ts";
-import { fetchHoldStatus, type HoldPhase, type HoldStatusSnapshot } from "./src/lib/watcher.ts";
+import { compile } from "@arkade-os/sdk/compiler";
 
-const CUSTOMER_SEED_PHRASE =
+const DUST = BigInt(ASSET_CARRIER_SATS); // 330 sats
+const ASSET_HOLD_SATS = DUST * 2n; // 660 sats (330 merchant + 330 customer remainder)
+const SEED_PHRASE =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" as const;
 const OPERATOR_URL = "https://mutinynet.arkade.sh" as const;
 const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** 1. Compile the Bitcoin and Arkade Asset `.ark` contracts directly from source. */
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const btcSource = readFileSync(resolve(__dirname, "payment_hold.ark"), "utf8");
+const assetSource = readFileSync(resolve(__dirname, "asset_payment_hold.ark"), "utf8");
 
-async function waitForHoldPhase(
-  indexer: RestIndexerProvider,
-  contract: HoldContract,
-  terms: HoldTerms,
-  expectedPhase: HoldPhase,
-  maxAttempts = 12,
-): Promise<HoldStatusSnapshot> {
-  let last: HoldStatusSnapshot | undefined;
-  for (let i = 0; i < maxAttempts; i++) {
-    last = await fetchHoldStatus(indexer, contract, terms);
-    if (last.phase === expectedPhase) return last;
-    await sleep(500);
+const { program: paymentHold } = await compile(
+  { entry: "payment_hold.ark", files: { "payment_hold.ark": btcSource } },
+  { singleOperatorKey: true },
+);
+const { program: assetPaymentHold } = await compile(
+  { entry: "asset_payment_hold.ark", files: { "asset_payment_hold.ark": assetSource } },
+  { singleOperatorKey: true },
+);
+
+function randomOrderId(): Uint8Array {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  if (bytes.every((b) => b === 0)) bytes[31] = 1;
+  return bytes;
+}
+
+function encodeAssetHoldArgs(assetId: string) {
+  const parsed = asset.AssetId.fromString(assetId);
+  return {
+    "holdAsset.txid": parsed.txid.slice().reverse(),
+    "holdAsset.gidx": BigInt(parsed.groupIndex),
+  };
+}
+
+async function waitForCoin(
+  contract: ReturnType<Arkade["contract"]>,
+  minSats: bigint,
+): Promise<VirtualCoin> {
+  for (let i = 0; i < 12; i++) {
+    const now = { timestamp: new Date() };
+    const coin = (await contract.getUtxos()).find(
+      (c) => canSpendOffchain(c, now) && BigInt(c.value) >= minSats,
+    );
+    if (coin) return coin;
+    await new Promise((r) => setTimeout(r, 400));
   }
-  throw new Error(
-    `Timed out waiting for phase "${expectedPhase}" at ${contract.address} (last: "${last?.phase}")`,
+  throw new Error(`No spendable hold coin found at ${contract.address}`);
+}
+
+async function expectCovenantRefusal(spend: Promise<unknown>, expectedOpcode: string) {
+  await spend.then(
+    () => {
+      throw new Error("The covenant did not refuse this spend");
+    },
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        !message.includes("failed to execute arkade script") ||
+        !message.includes(`opcode=${expectedOpcode}`)
+      ) {
+        throw error;
+      }
+      console.log(`  Refused (${expectedOpcode}), as expected: ${message}`);
+    },
   );
 }
 
-async function waitUntilUnixTime(targetUnixSec: bigint): Promise<void> {
-  while (BigInt(Math.floor(Date.now() / 1000)) <= targetUnixSec) {
-    await sleep(500);
-  }
-  // Allow 1s buffer against operator clock skew
-  await sleep(1000);
-}
-
-console.log("=== Arkade Payment Gateway — Authorize & Capture Hold Demo (Mutinynet) ===\n");
-
-/** 1. Initialize Customer Wallet (shared demo mnemonic) & zero-balance Merchant Gateway */
-const customerIdentity = MnemonicIdentity.fromMnemonic(CUSTOMER_SEED_PHRASE, { isMainnet: false });
+/** 2. Initialize customer (funded demo wallet) and merchant (fresh keypair). */
+const customerIdentity = MnemonicIdentity.fromMnemonic(SEED_PHRASE, { isMainnet: false });
 const merchantIdentity = SingleKey.fromRandomBytes();
-
-const operatorProvider = new RestOperatorProvider(OPERATOR_URL);
-const indexer = new RestIndexerProvider(OPERATOR_URL);
 
 const [customerWallet, merchantWallet, customerArk, merchantArk] = await Promise.all([
   Wallet.create({
@@ -99,588 +111,421 @@ const [customerWallet, merchantWallet, customerArk, merchantArk] = await Promise
       contractRepository: new InMemoryContractRepository(),
     },
   }),
-  Arkade.connect({
-    service: { operatorUrl: OPERATOR_URL },
-    identity: customerIdentity,
-  }),
-  Arkade.connect({
-    service: { operatorUrl: OPERATOR_URL },
-    identity: merchantIdentity,
-  }),
+  Arkade.connect({ service: { operatorUrl: OPERATOR_URL }, identity: customerIdentity }),
+  Arkade.connect({ service: { operatorUrl: OPERATOR_URL }, identity: merchantIdentity }),
 ]);
 
-const openHolds = new Map<string, { terms: HoldTerms; coin?: VirtualCoin }>();
-let customerAddressForCleanup = "";
-let mintedDemoAssetId = "";
+const [customerAddress, merchantAddress, customerPubkey, merchantPubkey] = await Promise.all([
+  customerWallet.getAddress(),
+  merchantWallet.getAddress(),
+  customerIdentity.xOnlyPublicKey(),
+  merchantIdentity.xOnlyPublicKey(),
+]);
+const customerAddr = ArkAddress.decode(customerAddress);
+const merchantAddr = ArkAddress.decode(merchantAddress);
+
+const baseParams = {
+  merchantPubkey,
+  customerPubkey,
+  merchantProgram: merchantAddr.vtxoTaprootKey,
+  customerProgram: customerAddr.vtxoTaprootKey,
+};
+
+let demoAssetId: string | undefined;
+const openVoids: Array<() => Promise<unknown>> = [];
 
 try {
-  const [customerAddress, merchantAddress, customerPubBytes, merchantPubBytes, initialBalance] =
-    await Promise.all([
-      customerWallet.getAddress(),
-      merchantWallet.getAddress(),
-      customerIdentity.xOnlyPublicKey(),
-      merchantIdentity.xOnlyPublicKey(),
-      customerWallet.getBalance(),
-    ]);
-  customerAddressForCleanup = customerAddress;
-
-  const customerPubkey = bytesToHex(customerPubBytes);
-  const merchantPubkey = bytesToHex(merchantPubBytes);
-
-  console.log(`Customer address : ${customerAddress}`);
-  console.log(`Customer balance : ${initialBalance.available} sats available`);
-  console.log(`Merchant gateway : ${merchantAddress} (fresh zero-balance merchant)\n`);
-
-  if (initialBalance.available < 2_500n) {
-    throw new Error(
-      `Customer wallet needs at least 2,500 sats available on Mutinynet (got ${initialBalance.available}) at ${customerAddress}`,
-    );
+  const { available } = await customerWallet.getBalance();
+  if (available < 1_600n) {
+    throw new Error(`Customer wallet needs at least 1,600 sats (available: ${available})`, {
+      cause: customerAddress,
+    });
   }
+  console.log(`Customer: ${customerAddress} (${available} sats)`);
+  console.log(`Merchant: ${merchantAddress}\n`);
 
   // ===========================================================================
-  // PART A — BITCOIN (SATS) PAYMENT HOLDS
+  // PART 1 — BITCOIN PAYMENT HOLDS (`payment_hold.ark`)
   // ===========================================================================
-  console.log("------------------------------------------------------------------------");
-  console.log("1. BITCOIN HOLD: Independent Verification, Forbidden Spends & Capture");
-  console.log("------------------------------------------------------------------------");
+  console.log("=== 1. Bitcoin Payment Hold (payment_hold.ark) ===");
 
-  const btcOffer = createCheckoutOffer({
-    kind: "btc",
-    holdAmount: 1_000n,
-    merchantPubkey,
-    merchantAddress,
-    holdDurationSeconds: 600,
-    description: "EV Fast Charger #4 — Max Hold",
+  /** 1a. Agree on hold terms, verify derived address parity & customer-only unilateral exit. */
+  const btcCaptureArgs = {
+    ...baseParams,
+    orderId: randomOrderId(),
+    releaseTime: BigInt(Math.floor(Date.now() / 1000)) + 600n,
+  };
+  const merchantBtcHold = merchantArk.contract(paymentHold, btcCaptureArgs);
+  const customerBtcHold = customerArk.contract(paymentHold, btcCaptureArgs);
+  assert.equal(merchantBtcHold.address, customerBtcHold.address);
+
+  const exitLeaves = customerBtcHold.vtxoScript.exitPaths();
+  assert.equal(exitLeaves.length, 1);
+  assert.deepEqual(exitLeaves[0]!.params.pubkeys, [customerPubkey]);
+
+  /** 1b. Authorize: customer locks 1,000 sats into the hold contract. */
+  const btcAuthTxid = await customerWallet.send({ address: customerBtcHold.address, amount: 1_000 });
+  console.log(`Authorized 1,000 sats hold: ${EXPLORER_URL}/tx/${btcAuthTxid}`);
+  const btcCoin = await waitForCoin(merchantBtcHold, 1_000n);
+  openVoids.push(() =>
+    merchantBtcHold.functions.voidHold().from(btcCoin).to(customerAddr.pkScript, 1_000n).send(),
+  );
+
+  /** 1c. Covenant refuses premature reclaim, over-capture, and remainder theft. */
+  await expectCovenantRefusal(
+    customerBtcHold.functions.reclaim().from(btcCoin).to(customerAddr.pkScript, 1_000n).send(),
+    "OP_VERIFY",
+  );
+  await expectCovenantRefusal(
+    merchantBtcHold.functions
+      .capture({ arkadeScript: [600n] })
+      .from(btcCoin)
+      .to([
+        { script: merchantAddr.pkScript, amount: 650n },
+        { script: customerAddr.pkScript, amount: 350n },
+      ])
+      .send(),
+    "OP_NUMEQUALVERIFY",
+  );
+  await expectCovenantRefusal(
+    merchantBtcHold.functions
+      .capture({ arkadeScript: [600n] })
+      .from(btcCoin)
+      .to([
+        { script: merchantAddr.pkScript, amount: 600n },
+        { script: merchantAddr.pkScript, amount: 400n },
+      ])
+      .send(),
+    "OP_EQUALVERIFY",
+  );
+
+  /** 1d. Capture: merchant captures 600 sats and returns 400 sats to customer in the same tx. */
+  const btcCapture = await merchantBtcHold.functions
+    .capture({ arkadeScript: [600n] })
+    .from(btcCoin)
+    .to([
+      { script: merchantAddr.pkScript, amount: 600n },
+      { script: customerAddr.pkScript, amount: 400n },
+    ])
+    .send();
+  openVoids.pop();
+  console.log(`Captured 600 sats (+ 400 remainder to customer): ${EXPLORER_URL}/tx/${btcCapture.txid}`);
+
+  /** 1e. Void: merchant voids a 600-sat hold (redirect to merchant is refused). */
+  const btcVoidHold = merchantArk.contract(paymentHold, {
+    ...baseParams,
+    orderId: randomOrderId(),
+    releaseTime: BigInt(Math.floor(Date.now() / 1000)) + 600n,
   });
-  const btcTerms = bindCustomerToOffer(btcOffer, { customerPubkey, customerAddress });
-
-  const merchantDerivedBtc = verifyAndDeriveHold(merchantArk, btcTerms, btcOffer);
-  const customerDerivedBtc = verifyAndDeriveHold(customerArk, btcTerms, btcOffer);
-  assert.equal(merchantDerivedBtc.address, customerDerivedBtc.address);
-  console.log(`Agreed contract  : ${merchantDerivedBtc.address}`);
-
-  const btcAuth = await authorizeHold(customerWallet, customerArk, btcTerms);
-  openHolds.set(btcTerms.orderId, { terms: btcTerms });
-  console.log(`Authorized 1,000 sats hold: ${EXPLORER_URL}/tx/${btcAuth.txid}`);
-
-  // Serverless public-chain restoration: Merchant restores terms purely from funding txid
-  const restoredBtc = await restoreHoldFromPublicChain(
-    merchantArk,
-    indexer,
-    btcAuth.txid,
-    btcOffer,
-  );
-  assert.equal(restoredBtc.derivation.address, btcAuth.address);
-  assert.equal(restoredBtc.fundedSats, 1_000n);
-  console.log(
-    `Restored from public chain tx -> order ${restoredBtc.terms.orderId.slice(0, 12)}…, funded=${restoredBtc.fundedSats} sats`,
+  await customerWallet.send({ address: btcVoidHold.address, amount: 600 });
+  const btcVoidCoin = await waitForCoin(btcVoidHold, 600n);
+  openVoids.push(() =>
+    btcVoidHold.functions.voidHold().from(btcVoidCoin).to(customerAddr.pkScript, 600n).send(),
   );
 
-  const btcCoin = await findSpendableHoldCoin(merchantDerivedBtc.contract, btcTerms);
-  const btcAuthStatus = await waitForHoldPhase(
-    indexer,
-    merchantDerivedBtc.contract,
-    btcTerms,
-    "authorized",
+  await expectCovenantRefusal(
+    btcVoidHold.functions.voidHold().from(btcVoidCoin).to(merchantAddr.pkScript, 600n).send(),
+    "OP_EQUALVERIFY",
   );
-  assert.equal(btcAuthStatus.phase, "authorized");
+  const btcVoid = await btcVoidHold.functions
+    .voidHold()
+    .from(btcVoidCoin)
+    .to(customerAddr.pkScript, 600n)
+    .send();
+  openVoids.pop();
+  console.log(`Voided 600 sats back to customer: ${EXPLORER_URL}/tx/${btcVoid.txid}`);
 
-  // Forbidden BTC Spend 1: Customer attempts premature reclaim before releaseTime
-  const earlyBtcErr = await assertContractRefusal(
-    ForbiddenSpends.earlyReclaim(customerArk, btcTerms, btcCoin),
-    "covenant",
-    "BTC early reclaim before releaseTime",
-    { expectedOpcode: "OP_VERIFY" },
-  );
-  console.log(`  [Refused as expected] Early reclaim -> ${earlyBtcErr.rawMessage}`);
-
-  // Forbidden BTC Spend 2: Unauthorized party submits capture without merchant signature
-  const unauthBtcErr = await assertContractRefusal(
-    ForbiddenSpends.unauthorizedCaptureToOperator(
-      customerArk,
-      customerIdentity,
-      operatorProvider,
-      btcTerms,
-      btcCoin,
-    ),
-    "signature",
-    "BTC capture without merchant signature",
-  );
-  console.log(`  [Refused as expected] Unauthorized capture -> ${unauthBtcErr.rawMessage}`);
-
-  // Forbidden BTC Spend 3: Merchant witnesses capture=600 but tries to take 670 sats on output 0
-  const inflateBtcErr = await assertContractRefusal(
-    ForbiddenSpends.overCaptureOutputInflation(merchantArk, btcTerms, btcCoin, 600n, 670n),
-    "covenant",
-    "BTC merchant taking more than witnessed captureAmount",
-    { expectedOpcode: "OP_NUMEQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Output > captureAmount -> ${inflateBtcErr.rawMessage}`);
-
-  // Forbidden BTC Spend 4: Merchant witnesses capture=1,500 (> 1,000 held) while output 0 is 1,000
-  const exceedBtcErr = await assertContractRefusal(
-    ForbiddenSpends.overCaptureOutputInflation(merchantArk, btcTerms, btcCoin, 1_500n, 1_000n),
-    "covenant",
-    "BTC captureAmount exceeding hold",
-    { expectedOpcode: "OP_NUMEQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] captureAmount > held -> ${exceedBtcErr.rawMessage}`);
-
-  // Forbidden BTC Spend 5: Merchant redirects the 400-sat remainder to merchantAddress
-  const hijackBtcErr = await assertContractRefusal(
-    ForbiddenSpends.redirectRemainderToMerchant(merchantArk, btcTerms, btcCoin, 600n),
-    "covenant",
-    "BTC remainder redirected to merchant",
-    { expectedOpcode: "OP_EQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Remainder redirect -> ${hijackBtcErr.rawMessage}`);
-
-  // Valid Partial BTC Capture: 600 sats to merchant, 400 sats returned to customer in SAME tx
-  const btcCapture = await captureHold(merchantArk, btcTerms, 600n, btcCoin);
-  openHolds.delete(btcTerms.orderId);
-  console.log(
-    `Captured 600 sats & returned 400 sats in same tx: ${EXPLORER_URL}/tx/${btcCapture.txid}`,
-  );
-  const btcCapturedSnap = await waitForHoldPhase(
-    indexer,
-    merchantDerivedBtc.contract,
-    btcTerms,
-    "captured",
-  );
-  assert.equal(btcCapturedSnap.settlement?.capturedAmount, 600n);
-  assert.equal(btcCapturedSnap.settlement?.returnedAmount, 400n);
-  console.log(
-    `Watcher classified spend -> phase=${btcCapturedSnap.phase}, merchant=${btcCapturedSnap.settlement?.capturedAmount} sats, customer=${btcCapturedSnap.settlement?.returnedAmount} sats\n`,
+  /** 1f. Reclaim: customer reclaims an expired 600-sat hold after `releaseTime`. */
+  const btcExpiry = BigInt(Math.floor(Date.now() / 1000)) + 3n;
+  const btcReclaimArgs = {
+    ...baseParams,
+    orderId: randomOrderId(),
+    releaseTime: btcExpiry,
+  };
+  const btcReclaimHold = customerArk.contract(paymentHold, btcReclaimArgs);
+  const merchantBtcReclaimHold = merchantArk.contract(paymentHold, btcReclaimArgs);
+  await customerWallet.send({ address: btcReclaimHold.address, amount: 600 });
+  const btcReclaimCoin = await waitForCoin(btcReclaimHold, 600n);
+  openVoids.push(() =>
+    merchantBtcReclaimHold.functions
+      .voidHold()
+      .from(btcReclaimCoin)
+      .to(customerAddr.pkScript, 600n)
+      .send(),
   );
 
-  // ---------------------------------------------------------------------------
-  // 2. BITCOIN SUB-DUST REMAINDER CAPTURE + OPERATOR-UNAVAILABLE EXIT PROOF
-  // ---------------------------------------------------------------------------
-  console.log("------------------------------------------------------------------------");
-  console.log("2. BITCOIN SUB-DUST REMAINDER (331 hold -> 330 capture + 1 sat subdust)");
-  console.log("------------------------------------------------------------------------");
-
-  const subdustTerms = bindCustomerToOffer(
-    createCheckoutOffer({
-      kind: "btc",
-      holdAmount: DUST_SATS + 1n, // 331 sats
-      merchantPubkey,
-      merchantAddress,
-      holdDurationSeconds: 600,
-      description: "Sub-dust precision check",
-    }),
-    { customerPubkey, customerAddress },
-  );
-  const subdustAuth = await authorizeHold(customerWallet, customerArk, subdustTerms);
-  openHolds.set(subdustTerms.orderId, { terms: subdustTerms });
-  console.log(`Authorized 331 sats hold: ${EXPLORER_URL}/tx/${subdustAuth.txid}`);
-  const subdustCoin = await findSpendableHoldCoin(subdustAuth.contract, subdustTerms);
-
-  // Forbidden Spend: Merchant tries to pocket the 1 sub-dust satoshi (out0 = 331 while capture = 330)
-  const subdustTheftErr = await assertContractRefusal(
-    ForbiddenSpends.overCaptureOutputInflation(
-      merchantArk,
-      subdustTerms,
-      subdustCoin,
-      DUST_SATS,
-      DUST_SATS + 1n,
-    ),
-    "covenant",
-    "BTC sub-dust rounding theft",
-    { expectedOpcode: "OP_NUMEQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Sub-dust rounding theft -> ${subdustTheftErr.rawMessage}`);
-
-  const subdustCap = await captureHold(merchantArk, subdustTerms, DUST_SATS, subdustCoin);
-  openHolds.delete(subdustTerms.orderId);
-  console.log(
-    `Captured 330 sats & returned 1 sat subdust to customer: ${EXPLORER_URL}/tx/${subdustCap.txid}`,
-  );
-  const subdustCapturedSnap = await waitForHoldPhase(
-    indexer,
-    subdustAuth.contract,
-    subdustTerms,
-    "captured",
-  );
-  assert.equal(subdustCapturedSnap.settlement?.capturedAmount, DUST_SATS);
-  assert.equal(subdustCapturedSnap.settlement?.returnedAmount, 1n);
-  console.log(
-    `Watcher classified subdust spend -> phase=${subdustCapturedSnap.phase}, merchant=${subdustCapturedSnap.settlement?.capturedAmount} sats, customer=${subdustCapturedSnap.settlement?.returnedAmount} sat (subdust)\n`,
-  );
-
-  // ---------------------------------------------------------------------------
-  // 3. BITCOIN VOID, UNILATERAL EXIT ASYMMETRY, AND TIMELOCKED RECLAIM
-  // ---------------------------------------------------------------------------
-  console.log("------------------------------------------------------------------------");
-  console.log("3. BITCOIN UNILATERAL EXIT PROOF, VOID, AND EXPIRED RECLAIM");
-  console.log("------------------------------------------------------------------------");
-
-  const voidBtcTerms = bindCustomerToOffer(
-    createCheckoutOffer({
-      kind: "btc",
-      holdAmount: 600n,
-      merchantPubkey,
-      merchantAddress,
-      holdDurationSeconds: 600,
-      description: "Canceled fuel session",
-    }),
-    { customerPubkey, customerAddress },
-  );
-  const voidBtcAuth = await authorizeHold(customerWallet, customerArk, voidBtcTerms);
-  openHolds.set(voidBtcTerms.orderId, { terms: voidBtcTerms });
-  console.log(`Authorized 600 sats hold: ${EXPLORER_URL}/tx/${voidBtcAuth.txid}`);
-  const voidBtcCoin = await findSpendableHoldCoin(voidBtcAuth.contract, voidBtcTerms);
-
-  // Verify Operator-Unavailable Recovery Asymmetry on this live unsettled hold coin!
-  const exitProof = await verifyUnilateralExitGuarantees({
-    customerWallet,
-    merchantWallet,
-    customerArk,
-    merchantArk,
-    customerIdentity,
-    merchantIdentity,
-    indexer,
-    terms: voidBtcTerms,
-    holdCoin: voidBtcCoin,
-  });
-  console.log(
-    `Unilateral exit check -> customer paths=${JSON.stringify(exitProof.customerExitPaths)} (CSV=${exitProof.csvTimelock?.value}s, signed L1 tx=${exitProof.customerSignedL1TxVsize} vB, unroll graph=${exitProof.customerEstimate?.txCount} txs)`,
-  );
-  console.log(
-    `Unilateral exit check -> merchant paths=${JSON.stringify(exitProof.merchantExitPaths)} (L1 unilateral blocked: "${exitProof.merchantUnilateralSignError}"; L1 capture without operator blocked: "${exitProof.merchantCaptureOnchainError}")`,
-  );
-
-  // Forbidden Spend: Merchant tries to redirect voidHold() to merchantAddress
-  const badVoidBtcErr = await assertContractRefusal(
-    ForbiddenSpends.redirectVoidToMerchant(merchantArk, voidBtcTerms, voidBtcCoin),
-    "covenant",
-    "BTC void redirected to merchant",
-    { expectedOpcode: "OP_EQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Void redirect -> ${badVoidBtcErr.rawMessage}`);
-
-  // Valid Void: Full 600 sats return to customer
-  const btcVoided = await voidHold(merchantArk, voidBtcTerms, voidBtcCoin);
-  openHolds.delete(voidBtcTerms.orderId);
-  console.log(`Voided hold (600 sats returned to customer): ${EXPLORER_URL}/tx/${btcVoided.txid}`);
-  const btcVoidSnap = await waitForHoldPhase(indexer, voidBtcAuth.contract, voidBtcTerms, "voided");
-  assert.equal(btcVoidSnap.settlement?.returnedAmount, 600n);
-
-  // Expired Reclaim: Short 3-second deadline -> customer reclaims after expiry
-  const shortBtcTerms = bindCustomerToOffer(
-    createCheckoutOffer({
-      kind: "btc",
-      holdAmount: 600n,
-      merchantPubkey,
-      merchantAddress,
-      holdDurationSeconds: 3,
-      description: "Unattended merchant hold",
-    }),
-    { customerPubkey, customerAddress },
-  );
-  const shortBtcAuth = await authorizeHold(customerWallet, customerArk, shortBtcTerms);
-  openHolds.set(shortBtcTerms.orderId, { terms: shortBtcTerms });
-  console.log(
-    `Authorized 600 sats short-deadline hold (releaseTime=${shortBtcTerms.releaseTime}): ${EXPLORER_URL}/tx/${shortBtcAuth.txid}`,
-  );
-  const shortBtcCoin = await findSpendableHoldCoin(shortBtcAuth.contract, shortBtcTerms);
-  await waitUntilUnixTime(shortBtcTerms.releaseTime);
-
-  const btcReclaimed = await reclaimHold(customerArk, shortBtcTerms, shortBtcCoin);
-  openHolds.delete(shortBtcTerms.orderId);
-  console.log(
-    `Customer reclaimed expired hold (600 sats): ${EXPLORER_URL}/tx/${btcReclaimed.txid}`,
-  );
-  const btcReclaimSnap = await waitForHoldPhase(
-    indexer,
-    shortBtcAuth.contract,
-    shortBtcTerms,
-    "reclaimed",
-  );
-  assert.equal(btcReclaimSnap.settlement?.returnedAmount, 600n);
-  console.log(`Watcher classified spend -> phase=${btcReclaimSnap.phase}\n`);
+  while (BigInt(Math.floor(Date.now() / 1000)) <= btcExpiry) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const btcReclaim = await btcReclaimHold.functions
+    .reclaim()
+    .from(btcReclaimCoin)
+    .to(customerAddr.pkScript, 600n)
+    .send();
+  openVoids.pop();
+  console.log(`Reclaimed expired 600 sats hold: ${EXPLORER_URL}/tx/${btcReclaim.txid}\n`);
 
   // ===========================================================================
-  // PART B — ARKADE ASSET PAYMENT HOLDS
+  // PART 2 — ARKADE ASSET PAYMENT HOLDS (`asset_payment_hold.ark`)
   // ===========================================================================
-  console.log("------------------------------------------------------------------------");
-  console.log("4. ARKADE ASSET HOLD: Issue Demo Stablecoin, Forbidden Spends & Capture");
-  console.log("------------------------------------------------------------------------");
+  console.log("=== 2. Arkade Asset Payment Hold (asset_payment_hold.ark) ===");
 
+  /** 2a. Issue a temporary demo asset (1,000 units = 10.00 tUSD). */
   const issued = await customerWallet.assetManager.issue({
-    amount: 1_000n, // 10.00 tUSD
-    metadata: {
-      name: "Gateway Demo USD",
-      ticker: "tUSD",
-      decimals: 2,
-    },
+    amount: 1_000n,
+    metadata: { name: "Demo USD", ticker: "tUSD", decimals: 2 },
   });
-  const demoAssetId = issued.assetId;
-  mintedDemoAssetId = demoAssetId;
-  console.log(
-    `Issued 10.00 tUSD (${demoAssetId}): ${EXPLORER_URL}/tx/${issued.arkTxId}\n`,
-  );
-  await sleep(600);
+  const issuedAssetId = issued.assetId;
+  demoAssetId = issuedAssetId;
+  console.log(`Issued 1,000 units of tUSD (${issuedAssetId}): ${EXPLORER_URL}/tx/${issued.arkTxId}`);
+  const assetHoldFields = encodeAssetHoldArgs(issuedAssetId);
 
-  const assetOffer = createCheckoutOffer({
-    kind: "asset",
-    assetId: demoAssetId,
-    assetTicker: "tUSD",
-    assetDecimals: 2,
-    holdAmount: 500n, // 5.00 tUSD max hold
-    carrierSats: ASSET_HOLD_CARRIER_SATS,
-    merchantPubkey,
-    merchantAddress,
-    holdDurationSeconds: 600,
-    description: "API Inference Metered Session ($5.00 max)",
+  /** 2b. Authorize: customer locks 500 asset units + 660 carrier sats into AssetPaymentHold. */
+  const assetCaptureArgs = {
+    ...baseParams,
+    ...assetHoldFields,
+    orderId: randomOrderId(),
+    releaseTime: BigInt(Math.floor(Date.now() / 1000)) + 600n,
+  };
+  const merchantAssetHold = merchantArk.contract(assetPaymentHold, assetCaptureArgs);
+  const customerAssetHold = customerArk.contract(assetPaymentHold, assetCaptureArgs);
+  assert.equal(merchantAssetHold.address, customerAssetHold.address);
+
+  const assetAuthTxid = await customerWallet.send({
+    address: customerAssetHold.address,
+    amount: Number(ASSET_HOLD_SATS),
+    assets: [{ assetId: issuedAssetId, amount: 500n }],
   });
-  const assetTerms = bindCustomerToOffer(assetOffer, { customerPubkey, customerAddress });
+  console.log(`Authorized 500 tUSD units (+ 660 sats): ${EXPLORER_URL}/tx/${assetAuthTxid}`);
+  const assetCoin = await waitForCoin(merchantAssetHold, ASSET_HOLD_SATS);
+  openVoids.push(() =>
+    merchantAssetHold.functions
+      .voidHold()
+      .from(assetCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 500n }],
+        outputs: [{ vout: 0, amount: 500n }],
+      })
+      .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+      .send(),
+  );
 
-  const merchantDerivedAsset = verifyAndDeriveHold(merchantArk, assetTerms, assetOffer);
-  const customerDerivedAsset = verifyAndDeriveHold(customerArk, assetTerms, assetOffer);
-  assert.equal(merchantDerivedAsset.address, customerDerivedAsset.address);
-  console.log(`Agreed asset hold contract: ${merchantDerivedAsset.address}`);
+  /** 2c. Covenant refuses premature reclaim, asset over-capture, and asset remainder theft. */
+  await expectCovenantRefusal(
+    customerAssetHold.functions
+      .reclaim()
+      .from(assetCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 500n }],
+        outputs: [{ vout: 0, amount: 500n }],
+      })
+      .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+      .send(),
+    "OP_VERIFY",
+  );
+  await expectCovenantRefusal(
+    merchantAssetHold.functions
+      .capture({ arkadeScript: [300n] })
+      .from(assetCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 500n }],
+        outputs: [
+          { vout: 0, amount: 400n },
+          { vout: 1, amount: 100n },
+        ],
+      })
+      .to([
+        { script: merchantAddr.pkScript, amount: DUST },
+        { script: customerAddr.pkScript, amount: DUST },
+      ])
+      .send(),
+    "OP_NUMEQUALVERIFY",
+  );
+  await expectCovenantRefusal(
+    merchantAssetHold.functions
+      .capture({ arkadeScript: [300n] })
+      .from(assetCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 500n }],
+        outputs: [
+          { vout: 0, amount: 300n },
+          { vout: 1, amount: 200n },
+        ],
+      })
+      .to([
+        { script: merchantAddr.pkScript, amount: DUST },
+        { script: merchantAddr.pkScript, amount: DUST },
+      ])
+      .send(),
+    "OP_EQUALVERIFY",
+  );
 
-  const assetAuth = await authorizeHold(customerWallet, customerArk, assetTerms);
-  openHolds.set(assetTerms.orderId, { terms: assetTerms });
+  /** 2d. Capture: merchant captures 300 units and returns 200 units to customer in the same tx. */
+  const assetCapture = await merchantAssetHold.functions
+    .capture({ arkadeScript: [300n] })
+    .from(assetCoin)
+    .withAsset({
+      assetId: issuedAssetId,
+      inputs: [{ vin: 0, amount: 500n }],
+      outputs: [
+        { vout: 0, amount: 300n },
+        { vout: 1, amount: 200n },
+      ],
+    })
+    .to([
+      { script: merchantAddr.pkScript, amount: DUST },
+      { script: customerAddr.pkScript, amount: DUST },
+    ])
+    .send();
+  openVoids.pop();
   console.log(
-    `Authorized ${formatHoldAmount(500n, assetTerms)} (+ ${ASSET_HOLD_CARRIER_SATS} carrier sats): ${EXPLORER_URL}/tx/${assetAuth.txid}`,
+    `Captured 300 tUSD units (+ 200 remainder to customer): ${EXPLORER_URL}/tx/${assetCapture.txid}`,
   );
 
-  // Restore Asset Hold from public chain tx alone
-  const restoredAsset = await restoreHoldFromPublicChain(
-    merchantArk,
-    indexer,
-    assetAuth.txid,
-    assetOffer,
-  );
-  assert.equal(restoredAsset.derivation.address, assetAuth.address);
-  assert.equal(restoredAsset.fundedAssetAmount, 500n);
-  console.log(
-    `Restored asset hold from public chain -> funded=${formatHoldAmount(restoredAsset.fundedAssetAmount!, restoredAsset.terms)}`,
-  );
-
-  const assetCoin = await findSpendableHoldCoin(merchantDerivedAsset.contract, assetTerms);
-
-  // Forbidden Asset Spend 1: Early reclaim before releaseTime
-  const earlyAssetErr = await assertContractRefusal(
-    ForbiddenSpends.earlyReclaim(customerArk, assetTerms, assetCoin),
-    "covenant",
-    "Asset early reclaim before releaseTime",
-    { expectedOpcode: "OP_VERIFY" },
-  );
-  console.log(`  [Refused as expected] Asset early reclaim -> ${earlyAssetErr.rawMessage}`);
-
-  // Forbidden Asset Spend 2: Unauthorized capture without merchant signature
-  const unauthAssetErr = await assertContractRefusal(
-    ForbiddenSpends.unauthorizedCaptureToOperator(
-      customerArk,
-      customerIdentity,
-      operatorProvider,
-      assetTerms,
-      assetCoin,
-    ),
-    "signature",
-    "Asset capture without merchant signature",
-  );
-  console.log(`  [Refused as expected] Asset unauthorized capture -> ${unauthAssetErr.rawMessage}`);
-
-  // Forbidden Asset Spend 3: Merchant witnesses 320 tUSD but inflates output 0 to 420 tUSD
-  const inflateAssetErr = await assertContractRefusal(
-    ForbiddenSpends.overCaptureOutputInflation(merchantArk, assetTerms, assetCoin, 320n, 420n),
-    "covenant",
-    "Asset output exceeding witnessed captureAmount",
-    { expectedOpcode: "OP_NUMEQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Asset over-capture -> ${inflateAssetErr.rawMessage}`);
-
-  // Forbidden Asset Spend 4: Merchant redirects remaining 180 tUSD change to merchantAddress
-  const hijackAssetErr = await assertContractRefusal(
-    ForbiddenSpends.redirectRemainderToMerchant(merchantArk, assetTerms, assetCoin, 320n),
-    "covenant",
-    "Asset remainder redirected to merchant",
-    { expectedOpcode: "OP_EQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Asset remainder redirect -> ${hijackAssetErr.rawMessage}`);
-
-  // Valid Partial Asset Capture: 3.20 tUSD to merchant, 1.80 tUSD returned to customer in SAME tx
-  const assetCapture = await captureHold(merchantArk, assetTerms, 320n, assetCoin);
-  openHolds.delete(assetTerms.orderId);
-  console.log(
-    `Captured ${formatHoldAmount(320n, assetTerms)} & returned ${formatHoldAmount(180n, assetTerms)} in same tx: ${EXPLORER_URL}/tx/${assetCapture.txid}`,
-  );
-  const assetCapturedSnap = await waitForHoldPhase(
-    indexer,
-    merchantDerivedAsset.contract,
-    assetTerms,
-    "captured",
-  );
-  assert.equal(assetCapturedSnap.settlement?.capturedAmount, 320n);
-  assert.equal(assetCapturedSnap.settlement?.returnedAmount, 180n);
-  console.log(
-    `Watcher classified asset spend -> phase=${assetCapturedSnap.phase}, merchant=${formatHoldAmount(assetCapturedSnap.settlement!.capturedAmount, assetTerms)}, customer=${formatHoldAmount(assetCapturedSnap.settlement!.returnedAmount, assetTerms)}\n`,
+  /** 2e. Void: merchant voids a 250-unit asset hold back to customer (redirect refused). */
+  const assetVoidHold = merchantArk.contract(assetPaymentHold, {
+    ...baseParams,
+    ...assetHoldFields,
+    orderId: randomOrderId(),
+    releaseTime: BigInt(Math.floor(Date.now() / 1000)) + 600n,
+  });
+  await customerWallet.send({
+    address: assetVoidHold.address,
+    amount: Number(ASSET_HOLD_SATS),
+    assets: [{ assetId: issuedAssetId, amount: 250n }],
+  });
+  const assetVoidCoin = await waitForCoin(assetVoidHold, ASSET_HOLD_SATS);
+  openVoids.push(() =>
+    assetVoidHold.functions
+      .voidHold()
+      .from(assetVoidCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 250n }],
+        outputs: [{ vout: 0, amount: 250n }],
+      })
+      .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+      .send(),
   );
 
-  // ---------------------------------------------------------------------------
-  // 5. ARKADE ASSET VOID AND TIMELOCKED RECLAIM
-  // ---------------------------------------------------------------------------
-  console.log("------------------------------------------------------------------------");
-  console.log("5. ARKADE ASSET VOID AND TIMELOCKED RECLAIM");
-  console.log("------------------------------------------------------------------------");
+  await expectCovenantRefusal(
+    assetVoidHold.functions
+      .voidHold()
+      .from(assetVoidCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 250n }],
+        outputs: [{ vout: 0, amount: 250n }],
+      })
+      .to(merchantAddr.pkScript, ASSET_HOLD_SATS)
+      .send(),
+    "OP_EQUALVERIFY",
+  );
+  const assetVoid = await assetVoidHold.functions
+    .voidHold()
+    .from(assetVoidCoin)
+    .withAsset({
+      assetId: issuedAssetId,
+      inputs: [{ vin: 0, amount: 250n }],
+      outputs: [{ vout: 0, amount: 250n }],
+    })
+    .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+    .send();
+  openVoids.pop();
+  console.log(`Voided 250 tUSD units back to customer: ${EXPLORER_URL}/tx/${assetVoid.txid}`);
 
-  const voidAssetTerms = bindCustomerToOffer(
-    createCheckoutOffer({
-      kind: "asset",
-      assetId: demoAssetId,
-      assetTicker: "tUSD",
-      assetDecimals: 2,
-      holdAmount: 250n, // 2.50 tUSD
-      merchantPubkey,
-      merchantAddress,
-      holdDurationSeconds: 600,
-      description: "Canceled asset order",
-    }),
-    { customerPubkey, customerAddress },
+  /** 2f. Reclaim: customer reclaims an expired 250-unit asset hold after `releaseTime`. */
+  const assetExpiry = BigInt(Math.floor(Date.now() / 1000)) + 3n;
+  const assetReclaimArgs = {
+    ...baseParams,
+    ...assetHoldFields,
+    orderId: randomOrderId(),
+    releaseTime: assetExpiry,
+  };
+  const assetReclaimHold = customerArk.contract(assetPaymentHold, assetReclaimArgs);
+  const merchantAssetReclaimHold = merchantArk.contract(assetPaymentHold, assetReclaimArgs);
+  await customerWallet.send({
+    address: assetReclaimHold.address,
+    amount: Number(ASSET_HOLD_SATS),
+    assets: [{ assetId: issuedAssetId, amount: 250n }],
+  });
+  const assetReclaimCoin = await waitForCoin(assetReclaimHold, ASSET_HOLD_SATS);
+  openVoids.push(() =>
+    merchantAssetReclaimHold.functions
+      .voidHold()
+      .from(assetReclaimCoin)
+      .withAsset({
+        assetId: issuedAssetId,
+        inputs: [{ vin: 0, amount: 250n }],
+        outputs: [{ vout: 0, amount: 250n }],
+      })
+      .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+      .send(),
   );
-  const voidAssetAuth = await authorizeHold(customerWallet, customerArk, voidAssetTerms);
-  openHolds.set(voidAssetTerms.orderId, { terms: voidAssetTerms });
-  console.log(
-    `Authorized ${formatHoldAmount(250n, voidAssetTerms)} hold: ${EXPLORER_URL}/tx/${voidAssetAuth.txid}`,
-  );
-  const voidAssetCoin = await findSpendableHoldCoin(voidAssetAuth.contract, voidAssetTerms);
 
-  // Forbidden Asset Void: Merchant tries to void assets to merchantAddress
-  const badVoidAssetErr = await assertContractRefusal(
-    ForbiddenSpends.redirectVoidToMerchant(merchantArk, voidAssetTerms, voidAssetCoin),
-    "covenant",
-    "Asset void redirected to merchant",
-    { expectedOpcode: "OP_EQUALVERIFY" },
-  );
-  console.log(`  [Refused as expected] Asset void redirect -> ${badVoidAssetErr.rawMessage}`);
-
-  const assetVoided = await voidHold(merchantArk, voidAssetTerms, voidAssetCoin);
-  openHolds.delete(voidAssetTerms.orderId);
-  console.log(
-    `Voided asset hold (${formatHoldAmount(250n, voidAssetTerms)} + 660 carrier sats returned): ${EXPLORER_URL}/tx/${assetVoided.txid}`,
-  );
-  const assetVoidSnap = await waitForHoldPhase(
-    indexer,
-    voidAssetAuth.contract,
-    voidAssetTerms,
-    "voided",
-  );
-  assert.equal(assetVoidSnap.settlement?.returnedAmount, 250n);
-
-  // Expired Asset Reclaim
-  const shortAssetTerms = bindCustomerToOffer(
-    createCheckoutOffer({
-      kind: "asset",
-      assetId: demoAssetId,
-      assetTicker: "tUSD",
-      assetDecimals: 2,
-      holdAmount: 250n,
-      merchantPubkey,
-      merchantAddress,
-      holdDurationSeconds: 3,
-      description: "Expired asset hold",
-    }),
-    { customerPubkey, customerAddress },
-  );
-  const shortAssetAuth = await authorizeHold(customerWallet, customerArk, shortAssetTerms);
-  openHolds.set(shortAssetTerms.orderId, { terms: shortAssetTerms });
-  console.log(
-    `Authorized short-deadline ${formatHoldAmount(250n, shortAssetTerms)} hold: ${EXPLORER_URL}/tx/${shortAssetAuth.txid}`,
-  );
-  const shortAssetCoin = await findSpendableHoldCoin(shortAssetAuth.contract, shortAssetTerms);
-  await waitUntilUnixTime(shortAssetTerms.releaseTime);
-
-  const assetReclaimed = await reclaimHold(customerArk, shortAssetTerms, shortAssetCoin);
-  openHolds.delete(shortAssetTerms.orderId);
-  console.log(
-    `Customer reclaimed expired asset hold (${formatHoldAmount(250n, shortAssetTerms)}): ${EXPLORER_URL}/tx/${assetReclaimed.txid}`,
-  );
-  const assetReclaimSnap = await waitForHoldPhase(
-    indexer,
-    shortAssetAuth.contract,
-    shortAssetTerms,
-    "reclaimed",
-  );
-  assert.equal(assetReclaimSnap.settlement?.returnedAmount, 250n);
-  console.log(`Watcher classified asset spend -> phase=${assetReclaimSnap.phase}\n`);
-
-  // ---------------------------------------------------------------------------
-  // 6. CLEANUP: Recycle captured demo funds & burn temporary asset
-  // ---------------------------------------------------------------------------
-  console.log("------------------------------------------------------------------------");
-  console.log("6. RECYCLING DEMO FUNDS TO PRESERVE SHARED TESTNET WALLET");
-  console.log("------------------------------------------------------------------------");
-  await sleep(600);
-  const merchantBal = await merchantWallet.getBalance();
-  if (merchantBal.available >= DUST_SATS) {
-    const merchantAssetAmt =
-      merchantBal.assets.find((a) => a.assetId === demoAssetId)?.amount ?? 0n;
-    const returnTxid = await merchantWallet.send({
-      address: customerAddress,
-      amount: Number(merchantBal.available),
-      assets:
-        merchantAssetAmt > 0n ? [{ assetId: demoAssetId, amount: merchantAssetAmt }] : undefined,
-    });
-    console.log(
-      `Returned ${merchantBal.available} sats + ${formatHoldAmount(merchantAssetAmt, assetTerms)} to customer: ${EXPLORER_URL}/tx/${returnTxid}`,
-    );
+  while (BigInt(Math.floor(Date.now() / 1000)) <= assetExpiry) {
+    await new Promise((r) => setTimeout(r, 500));
   }
-
-  await sleep(600);
-  const customerBalBeforeBurn = await customerWallet.getBalance();
-  const heldDemoAsset =
-    customerBalBeforeBurn.assets.find((a) => a.assetId === demoAssetId)?.amount ?? 0n;
-  if (heldDemoAsset > 0n) {
-    const burnTxid = await customerWallet.assetManager.burn({
-      assetId: demoAssetId,
-      amount: heldDemoAsset,
-    });
-    console.log(`Burned temporary demo asset (${demoAssetId.slice(0, 16)}…): ${EXPLORER_URL}/tx/${burnTxid}`);
-  }
-
-  const finalBalance = await customerWallet.getBalance();
-  console.log(`\nFinal customer wallet balance: ${finalBalance.available} sats available`);
-  console.log("All Bitcoin and Arkade Asset payment hold flows & contract refusal checks PASSED.");
+  const assetReclaim = await assetReclaimHold.functions
+    .reclaim()
+    .from(assetReclaimCoin)
+    .withAsset({
+      assetId: issuedAssetId,
+      inputs: [{ vin: 0, amount: 250n }],
+      outputs: [{ vout: 0, amount: 250n }],
+    })
+    .to(customerAddr.pkScript, ASSET_HOLD_SATS)
+    .send();
+  openVoids.pop();
+  console.log(`Reclaimed expired 250 tUSD units: ${EXPLORER_URL}/tx/${assetReclaim.txid}\n`);
 } finally {
-  for (const [, entry] of openHolds) {
-    try {
-      await voidHold(merchantArk, entry.terms);
-    } catch (cleanupErr) {
-      console.warn(
-        `[cleanup] Failed to void unsettled hold ${entry.terms.orderId}:`,
-        cleanupErr instanceof Error ? cleanupErr.message : cleanupErr,
+  /** 3. Void any unsettled hold, return merchant balance to customer, and burn temporary asset. */
+  while (openVoids.length > 0) {
+    const fn = openVoids.pop()!;
+    await fn().catch((err) => console.warn("Cleanup void warning:", err));
+  }
+  try {
+    await new Promise((r) => setTimeout(r, 600));
+    const mBal = await merchantWallet.getBalance();
+    const mAssetAmt = demoAssetId
+      ? (mBal.availableAssets.find((a) => a.assetId === demoAssetId)?.amount ?? 0n)
+      : 0n;
+    const returnSats = BigInt(mBal.available) + (mAssetAmt > 0n ? DUST : 0n);
+    if (returnSats >= DUST) {
+      const recycleTxid = await merchantWallet.send({
+        address: customerAddress,
+        amount: Number(returnSats),
+        assets:
+          demoAssetId && mAssetAmt > 0n
+            ? [{ assetId: demoAssetId, amount: mAssetAmt }]
+            : undefined,
+      });
+      console.log(
+        `Returned ${returnSats} sats to customer: ${EXPLORER_URL}/tx/${recycleTxid}`,
       );
     }
-  }
-  if (customerAddressForCleanup) {
-    try {
-      const mBal = await merchantWallet.getBalance();
-      if (mBal.available >= DUST_SATS) {
-        const mAssets = mBal.assets.filter((a) => a.amount > 0n);
-        await merchantWallet.send({
-          address: customerAddressForCleanup,
-          amount: Number(mBal.available),
-          assets: mAssets.length > 0 ? mAssets : undefined,
+    if (demoAssetId) {
+      await new Promise((r) => setTimeout(r, 600));
+      const cBal = await customerWallet.getBalance();
+      const held = cBal.availableAssets.find((a) => a.assetId === demoAssetId)?.amount ?? 0n;
+      if (held > 0n) {
+        const burnTxid = await customerWallet.assetManager.burn({
+          assetId: demoAssetId,
+          amount: held,
         });
+        console.log(`Burned demo asset: ${EXPLORER_URL}/tx/${burnTxid}`);
       }
-      if (mintedDemoAssetId) {
-        const cBal = await customerWallet.getBalance();
-        const rem = cBal.assets.find((a) => a.assetId === mintedDemoAssetId)?.amount ?? 0n;
-        if (rem > 0n) {
-          await customerWallet.assetManager.burn({ assetId: mintedDemoAssetId, amount: rem });
-        }
-      }
-    } catch (cleanupErr) {
-      console.warn(
-        "[cleanup] Failed to recycle merchant funds or burn temporary asset:",
-        cleanupErr instanceof Error ? cleanupErr.message : cleanupErr,
-      );
     }
+    const finalBal = await customerWallet.getBalance();
+    console.log(`Done. Customer available balance: ${finalBal.available} sats`);
+  } catch (cleanupErr) {
+    console.warn("Cleanup warning:", cleanupErr);
   }
+
   await Promise.all([
     customerWallet.dispose(),
     merchantWallet.dispose(),

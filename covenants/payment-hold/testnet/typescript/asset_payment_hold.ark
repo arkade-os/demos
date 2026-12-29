@@ -2,18 +2,14 @@ pragma arkade ^0.3.0;
 
 // AssetPaymentHold: Authorize-and-capture payment hold for Arkade Assets.
 //
-// Funded with the authorized asset units plus carrier satoshis (660 sats = 2 * DUST so partial
-// captures split cleanly into merchant + customer asset outputs with zero external sat inputs).
+// Funded with the authorized units of `holdAsset` plus carrier satoshis (660 sats = 2 * DUST so
+// partial captures can fund both the merchant and customer asset outputs in a single-input spend).
 //
-// Spend paths:
-// - capture(captureAmount): Merchant captures 1..heldAssets of `holdAsset` on output 0 (carrying
-//   330 sats); any uncaptured asset units and remaining carrier sats return to `customerProgram`
-//   on output 1 in the same transaction.
-// - voidHold(): Merchant voids the hold early, returning all held assets and carrier sats to
-//   `customerProgram`.
-// - reclaim(): After `releaseTime` (Unix seconds), customer reclaims all held assets and carrier
-//   sats to `customerProgram`.
-// - unilateral(): Operator-independent L1 CSV exit keyed solely to `customerPubkey`.
+// - capture(captureAmount): Merchant captures 1..heldAssets on output 0; any uncaptured asset
+//   units and remaining carrier sats return to `customerProgram` on output 1 in the same tx.
+// - voidHold(): Merchant voids the hold early, returning all held assets and carrier sats.
+// - reclaim(): After `releaseTime` (Unix seconds), customer reclaims all held assets and sats.
+// - unilateral(): Customer-only CSV exit leaf if the operator is unavailable.
 contract AssetPaymentHold(
   bytes32 orderId,
   AssetId holdAsset,

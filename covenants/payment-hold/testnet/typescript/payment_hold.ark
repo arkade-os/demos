@@ -2,15 +2,11 @@ pragma arkade ^0.3.0;
 
 // PaymentHold: Authorize-and-capture payment hold for Bitcoin (satoshis).
 //
-// Spend paths:
-// - capture(captureAmount): Merchant captures up to the held amount; output 0 pays the exact
-//   captured amount to `merchantProgram`, and any unused remainder returns to `customerProgram`
-//   (as P2TR when >= 330 sats, or Arkade subdust OP_RETURN when 1..329 sats) in the same tx.
+// - capture(captureAmount): Merchant captures up to the held amount; output 0 pays
+//   `merchantProgram`, and any unused remainder returns to `customerProgram` in the same tx.
 // - voidHold(): Merchant voids the hold early, returning 100% of held sats to `customerProgram`.
 // - reclaim(): After `releaseTime` (Unix seconds), customer reclaims 100% of held sats.
-// - unilateral(): Operator-independent L1 CSV exit keyed solely to `customerPubkey` so an
-//   unsettled hold can be recovered by the customer if the operator vanishes, while the merchant
-//   alone cannot sweep uncaptured customer funds on L1.
+// - unilateral(): Customer-only CSV exit leaf if the operator is unavailable.
 contract PaymentHold(
   bytes32 orderId,
   pubkey merchantPubkey,
