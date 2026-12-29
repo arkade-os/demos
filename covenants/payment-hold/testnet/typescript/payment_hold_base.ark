@@ -11,6 +11,12 @@ abstract contract PaymentHoldBase(
 ) {
   const int DUST = 330;
 
+  // Collaborative authorization: these Arkade Script functions constrain destinations
+  // and amounts. Address-only holds (`PaymentHold`) synthesize an operator-only
+  // tapscript leaf, so a wallet that can share only an Arkade address can still
+  // instantiate the hold. Use `PaymentHoldExit` when each party can also share a
+  // signing pubkey: that variant requires merchant signatures on capture and
+  // voidHold, customer signatures on reclaim, and a customer-only unilateral exit.
   virtual function capture(int captureAmount) {
     require(
       orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,

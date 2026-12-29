@@ -6,7 +6,8 @@ import "./asset_payment_hold_base.ark";
 //
 // Collaborative capture, voidHold, and reclaim need only the operator's cosignature.
 // Destinations and amounts are enforced by the inherited Arkade Script, so both parties
-// can instantiate the hold from Arkade addresses alone.
+// can instantiate the hold from Arkade addresses alone. Use AssetPaymentHoldExit when
+// signing pubkeys are available and on-chain party consent is required.
 contract AssetPaymentHold(
   bytes32 orderId,
   AssetId holdAsset,
