@@ -1,0 +1,16 @@
+pragma arkade ^0.3.0;
+
+import "./payment_hold_base.ark";
+
+// PaymentHold: address-only Bitcoin payment hold.
+//
+// Collaborative capture, voidHold, and reclaim need only the operator's cosignature.
+// Destinations and amounts are enforced by the inherited Arkade Script, so both parties
+// can instantiate the hold from Arkade addresses alone. Use PaymentHoldExit when
+// signing pubkeys are available and on-chain party consent is required.
+contract PaymentHold(
+  bytes32 orderId,
+  bytes32 merchantProgram,
+  bytes32 customerProgram,
+  int releaseTime
+) is PaymentHoldBase(orderId, merchantProgram, customerProgram, releaseTime) {}
