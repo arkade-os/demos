@@ -1,0 +1,74 @@
+pragma arkade ^0.3.0;
+
+// Shared authorize-and-capture covenant for Bitcoin holds.
+// Constructor terms are the programs decoded from each party's Arkade address, so a hold
+// can be agreed when a wallet shares only that address.
+abstract contract PaymentHoldBase(
+  bytes32 orderId,
+  bytes32 merchantProgram,
+  bytes32 customerProgram,
+  int releaseTime
+) {
+  const int DUST = 330;
+
+  virtual function capture(int captureAmount) {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+
+    int held = tx.input.current.value;
+    require(captureAmount >= DUST, "capture below dust");
+    require(captureAmount <= held, "capture exceeds held amount");
+
+    require(
+      tx.outputs[0].script == { program: merchantProgram, version: 1 },
+      "output 0 must pay merchant"
+    );
+    require(tx.outputs[0].value == captureAmount, "output 0 must equal captureAmount");
+
+    int remainder = held - captureAmount;
+    if (remainder >= DUST) {
+      require(
+        tx.outputs[1].script == { program: customerProgram, version: 1 },
+        "output 1 must return remainder to customer"
+      );
+      require(tx.outputs[1].value == remainder, "output 1 must equal remainder");
+    } else if (remainder > 0) {
+      bytes32 customerSubdustHash = sha256(0x6a20 + customerProgram);
+      require(
+        tx.outputs[1].script == { program: customerSubdustHash, version: -1 },
+        "output 1 must return subdust remainder to customer"
+      );
+      require(tx.outputs[1].value == remainder, "output 1 must equal subdust remainder");
+    }
+  }
+
+  virtual function voidHold() {
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+    require(
+      tx.outputs[0].script == { program: customerProgram, version: 1 },
+      "output 0 must pay customer"
+    );
+    require(tx.outputs[0].value == tx.input.current.value, "output 0 must return full hold");
+  }
+
+  virtual function reclaim() {
+    require(checkTime(releaseTime), "hold has not expired");
+    require(
+      orderId != 0x0000000000000000000000000000000000000000000000000000000000000000,
+      "empty order id"
+    );
+    require(tx.numInputs == 1, "single-input spend required");
+    require(
+      tx.outputs[0].script == { program: customerProgram, version: 1 },
+      "output 0 must pay customer"
+    );
+    require(tx.outputs[0].value == tx.input.current.value, "output 0 must return full hold");
+  }
+}

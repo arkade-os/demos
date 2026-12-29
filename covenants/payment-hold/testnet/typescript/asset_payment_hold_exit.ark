@@ -1,0 +1,35 @@
+pragma arkade ^0.3.0;
+
+import "./asset_payment_hold_base.ark";
+
+// AssetPaymentHoldExit: same asset hold as AssetPaymentHold, plus party pubkeys.
+//
+// Use this variant when each wallet can share its signing pubkey as well as its address.
+// Merchant signs capture and voidHold; customer signs reclaim; customer alone can take
+// the CSV unilateral exit if the operator is unavailable.
+contract AssetPaymentHoldExit(
+  bytes32 orderId,
+  AssetId holdAsset,
+  pubkey merchantPubkey,
+  pubkey customerPubkey,
+  bytes32 merchantProgram,
+  bytes32 customerProgram,
+  int releaseTime
+) is AssetPaymentHoldBase(orderId, holdAsset, merchantProgram, customerProgram, releaseTime) {
+  override function capture(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, capture)], [merchantSig, operatorSig]));
+  }
+
+  override function voidHold(signature merchantSig, signature operatorSig) tapscript {
+    require(checkMultisig([merchantPubkey, tweak(operator, voidHold)], [merchantSig, operatorSig]));
+  }
+
+  override function reclaim(signature customerSig, signature operatorSig) tapscript {
+    require(checkMultisig([customerPubkey, tweak(operator, reclaim)], [customerSig, operatorSig]));
+  }
+
+  function unilateral(signature customerSig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(customerSig, customerPubkey));
+  }
+}

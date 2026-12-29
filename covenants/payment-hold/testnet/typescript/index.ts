@@ -31,18 +31,27 @@ const EXPLORER_URL = "https://explorer.mutinynet.arkade.sh" as const;
 
 /** 1. Compile the Bitcoin and Arkade Asset `.ark` contracts directly from source. */
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const btcSource = readFileSync(resolve(__dirname, "payment_hold.ark"), "utf8");
-const assetSource = readFileSync(resolve(__dirname, "asset_payment_hold.ark"), "utf8");
+const arkFiles = Object.fromEntries(
+  [
+    "payment_hold_base.ark",
+    "payment_hold.ark",
+    "payment_hold_exit.ark",
+    "asset_payment_hold_base.ark",
+    "asset_payment_hold.ark",
+    "asset_payment_hold_exit.ark",
+  ].map((name) => [name, readFileSync(resolve(__dirname, name), "utf8")]),
+);
 
-const [{ program: paymentHold }, { program: assetPaymentHold }] = await Promise.all([
-  compile(
-    { entry: "payment_hold.ark", files: { "payment_hold.ark": btcSource } },
-    { singleOperatorKey: true },
-  ),
-  compile(
-    { entry: "asset_payment_hold.ark", files: { "asset_payment_hold.ark": assetSource } },
-    { singleOperatorKey: true },
-  ),
+async function compileEntry(entry: string) {
+  const { program } = await compile({ entry, files: arkFiles }, { singleOperatorKey: true });
+  return program;
+}
+
+const [paymentHold, paymentHoldExit, assetPaymentHold, assetPaymentHoldExit] = await Promise.all([
+  compileEntry("payment_hold.ark"),
+  compileEntry("payment_hold_exit.ark"),
+  compileEntry("asset_payment_hold.ark"),
+  compileEntry("asset_payment_hold_exit.ark"),
 ]);
 
 function randomOrderId(): Uint8Array {
@@ -148,8 +157,6 @@ const [customer, merchant] = await Promise.all([
 ]);
 
 const baseParams = {
-  merchantPubkey: merchant.pubkey,
-  customerPubkey: customer.pubkey,
   merchantProgram: merchant.decoded.vtxoTaprootKey,
   customerProgram: customer.decoded.vtxoTaprootKey,
 };
@@ -161,6 +168,18 @@ function holdTerms(ttlSeconds: bigint) {
     orderId: randomOrderId(),
     releaseTime: BigInt(Math.floor(Date.now() / 1000)) + ttlSeconds,
   };
+}
+
+function exitHoldTerms(ttlSeconds: bigint) {
+  return {
+    ...holdTerms(ttlSeconds),
+    merchantPubkey: merchant.pubkey,
+    customerPubkey: customer.pubkey,
+  };
+}
+
+function assertAddressOnlyHold(hold: HoldContract) {
+  assert.equal(hold.vtxoScript.exitPaths().length, 0);
 }
 
 function assertCustomerOnlyUnilateralExit(hold: HoldContract) {
@@ -272,12 +291,17 @@ try {
   // ===========================================================================
   console.log("=== 1. Bitcoin Payment Hold (payment_hold.ark) ===");
 
-  /** 1a. Verify address parity and customer-only unilateral exit, then authorize 990 sats. */
+  /** 1a. Agree the hold from addresses alone; pubkeys optionally add customer unilateral exit. */
   const btcCaptureArgs = holdTerms(600n);
   const merchantBtcHold = merchant.ark.contract(paymentHold, btcCaptureArgs);
   const customerBtcHold = customer.ark.contract(paymentHold, btcCaptureArgs);
   assert.equal(merchantBtcHold.address, customerBtcHold.address);
-  assertCustomerOnlyUnilateralExit(customerBtcHold);
+  assertAddressOnlyHold(customerBtcHold);
+  const btcExitArgs = exitHoldTerms(600n);
+  const merchantBtcExitHold = merchant.ark.contract(paymentHoldExit, btcExitArgs);
+  const customerBtcExitHold = customer.ark.contract(paymentHoldExit, btcExitArgs);
+  assert.equal(merchantBtcExitHold.address, customerBtcExitHold.address);
+  assertCustomerOnlyUnilateralExit(customerBtcExitHold);
 
   const btcAuth = await fundHold(merchantBtcHold, 990n);
   console.log(`Authorized 990 sats hold: ${EXPLORER_URL}/tx/${btcAuth.txid}`);
@@ -375,7 +399,12 @@ try {
   const merchantAssetHold = merchant.ark.contract(assetPaymentHold, assetCaptureArgs);
   const customerAssetHold = customer.ark.contract(assetPaymentHold, assetCaptureArgs);
   assert.equal(merchantAssetHold.address, customerAssetHold.address);
-  assertCustomerOnlyUnilateralExit(customerAssetHold);
+  assertAddressOnlyHold(customerAssetHold);
+  const assetExitArgs = { ...exitHoldTerms(600n), ...assetHoldFields };
+  const merchantAssetExitHold = merchant.ark.contract(assetPaymentHoldExit, assetExitArgs);
+  const customerAssetExitHold = customer.ark.contract(assetPaymentHoldExit, assetExitArgs);
+  assert.equal(merchantAssetExitHold.address, customerAssetExitHold.address);
+  assertCustomerOnlyUnilateralExit(customerAssetExitHold);
 
   const assetAuth = await fundHold(merchantAssetHold, ASSET_HOLD_SATS, {
     assetId: issuedAssetId,
